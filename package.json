@@ -1,7 +1,7 @@
 {
   "name": "auralane-desktop",
   "productName": "Auralane",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "A polished desktop music player for YouTube Music with synced lyrics, translation, offline playback, and native mini-player experiences.",
   "main": "src/main/main.js",
   "private": false,
@@ -36,12 +36,16 @@
   },
   "devDependencies": {
     "electron": "44.9.3",
-    "electron-builder": "26.15.3",
+    "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
-    "playwright-core": "1.64.1"
+    "playwright-core": "1.64.1",
+    "semver": "7.8.6",
+    "temp": "file:scripts/compat/temp"
   },
   "build": {
     "appId": "com.auralane.desktop",
+    "npmRebuild": false,
+    "asarUnpack": ["node_modules/classic-level/prebuilds/win32-x64/**"],
     "productName": "Auralane",
     "publish": {
       "provider": "github",
@@ -54,6 +58,8 @@
     },
     "files": [
       "src/**/*",
+      "!node_modules/classic-level/prebuilds/!(*win32-x64)/**",
+      "!node_modules/classic-level/{deps,binding,benchmark,test}/**",
       "package.json"
     ],
     "win": {
@@ -90,15 +96,22 @@
   "dependencies": {
     "@xmldom/xmldom": "0.9.12",
     "bgutils-js": "^4.0.2",
+    "classic-level": "3.0.0",
     "electron-updater": "6.8.9",
     "music-metadata": "11.16.1",
     "shazamio-core": "^1.3.1",
     "transliteration": "^2.6.1",
     "web-audio-beat-detector": "8.2.39",
-    "ws": "8.22.0",
+    "ws": "8.23.1",
     "yauzl": "3.4.0"
   },
   "overrides": {
-    "js-yaml": "4.3.2"
+    "semver@~7.7.3": "$semver",
+    "js-yaml": "4.3.2",
+    "@electron/asar": "4.3.4",
+    "minimatch@>=7": "11.0.10",
+    "glob": "15.0.0",
+    "tar": "8.1.3",
+    "temp": "$temp"
   }
 }

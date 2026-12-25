@@ -411,6 +411,7 @@ function configureUpdater(repository) {
 }
 
 let availableRelease = null;
+let windowsBridge;
 function sendUpdateEvent(type, payload = {}) {
   if(type==="available")availableRelease={type,...payload};
   if(type==="current")availableRelease=null;
@@ -1782,6 +1783,7 @@ function registerIpc() {
   });
   ipcMain.handle("update:status", () => ({ packaged: app.isPackaged, version: app.getVersion(), repository: state.updateRepository || DEFAULT_UPDATE_REPOSITORY,availableRelease }));
   ipcMain.handle("update:check", async (_event, repository) => {
+    if (windowsBridge) return windowsBridge.offer();
     const normalized = configureUpdater(repository || state.updateRepository || DEFAULT_UPDATE_REPOSITORY);
     state.updateRepository = normalized;
     writeStore(state);
@@ -1790,12 +1792,17 @@ function registerIpc() {
     return { packaged: true, version: app.getVersion(), repository: normalized, available: Boolean(result?.isUpdateAvailable), latest: result?.updateInfo?.version || "" };
   });
   ipcMain.handle("update:download", async (_event, payload = {}) => {
+    if (windowsBridge) {
+      if (!isTrustedRendererUrl(_event.senderFrame?.url)) throw new Error("Untrusted update request");
+      return windowsBridge.start(_event);
+    }
     if (!app.isPackaged) throw new Error("Updates can only be downloaded from an installed build.");
     installUpdateAfterDownload = Boolean(payload.installAfterDownload);
     await autoUpdater.downloadUpdate();
     return { ok: true };
   });
   ipcMain.handle("update:install", () => {
+    if (windowsBridge) return { ok: false };
     if (!app.isPackaged) return { ok: false };
     setImmediate(() => autoUpdater.quitAndInstall(true, true));
     return { ok: true };
@@ -2231,6 +2238,11 @@ app.whenReady().then(async () => {
   });
 
   console.log("[boot] step 8/10: creating main window");
+  if (app.isPackaged && !BUILD_PREVIEW && process.platform === "win32" && process.arch === "x64") {
+    windowsBridge = require("./bridgeInstaller").createBridge({
+      app, dialog, shell, getWindow: () => mainWindow, getState: () => state, notify: sendUpdateEvent
+    });
+  }
   createMainWindow();
   featureHost = await registerFeatures({ ipcMain, mainWindow: () => mainWindow, youtube: () => youtube,
     app, safeStorage, localTranslation, getState: () => state, setState: (value) => { state = value; writeStore(state); } });
@@ -2245,8 +2257,12 @@ app.whenReady().then(async () => {
 
   if (app.isPackaged) {
     try {
-      configureUpdater(state.updateRepository || DEFAULT_UPDATE_REPOSITORY);
-      setTimeout(() => autoUpdater.checkForUpdates().catch((error) => sendUpdateEvent("error", { message: error.message })), 2500);
+      if (windowsBridge) {
+        setTimeout(() => windowsBridge.startup().catch(() => windowsBridge.offer()), 2500);
+      } else {
+        configureUpdater(state.updateRepository || DEFAULT_UPDATE_REPOSITORY);
+        setTimeout(() => autoUpdater.checkForUpdates().catch((error) => sendUpdateEvent("error", { message: error.message })), 2500);
+      }
     } catch (error) {
       sendUpdateEvent("error", { message: error.message });
     }

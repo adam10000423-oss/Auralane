@@ -133,8 +133,7 @@
     "yauzl": "3.4.0"
   },
   "overrides": {
-    "app-builder-lib": { "semver": "$semver" },
-    "electron-updater": { "semver": "$semver" },
+    "semver@~7.7.3": "$semver",
     "castv2": {
       "protobufjs": "8.8.1"
     },

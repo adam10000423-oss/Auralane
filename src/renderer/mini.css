@@ -78,6 +78,7 @@ button:disabled {
 }
 
 .mini-drag-hint {
+  touch-action: none;
   position: absolute;
   top: 6px;
   left: 50%;
@@ -364,7 +365,7 @@ input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.12); }
   display: flex;
   flex-direction: column;
   gap: 4px;
-  opacity: 0.28;
+  opacity: 0.85;
   transform: translateY(-50%);
   transition: opacity 130ms ease;
   -webkit-app-region: no-drag;

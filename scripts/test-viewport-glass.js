@@ -42,7 +42,7 @@ test('glass transparency previews instantly, persists, includes Settings, and do
     await page.evaluate(()=>setTransparency(15));const solid=await page.evaluate(selector=>surfaceAlpha(selector),panel);
     await page.evaluate(()=>setTransparency(75));const transparent=await page.evaluate(selector=>surfaceAlpha(selector),panel);
     assert.ok(solid>.8);assert.ok(transparent<.3);assert.ok(Math.abs(await page.evaluate(()=>surfaceAlpha('.settings-category-nav'))-transparent)<.02);assert.equal(await page.evaluate(()=>saved.at(-1).glassTransparency),75);
-    assert.ok(Math.abs(await page.evaluate(()=>surfaceAlpha('#opacity-song'))-transparent)<.02);
+    await page.waitForFunction(alpha=>Math.abs(surfaceAlpha('#opacity-song')-alpha)<.02,transparent);
     assert.equal(await page.locator('#opacity-song span').evaluate(e=>getComputedStyle(e).opacity),'1');
     await page.locator('#opacity-song').evaluate(e=>e.classList.add('active'));const activeAlpha=await page.evaluate(()=>surfaceAlpha('#opacity-song'));assert.ok(activeAlpha<.4);await page.evaluate(()=>setTransparency(15));await page.waitForFunction(alpha=>surfaceAlpha('#opacity-song')>alpha+.3,activeAlpha);
     await page.evaluate(()=>{state.settings.material='standard';appearance.refresh();});

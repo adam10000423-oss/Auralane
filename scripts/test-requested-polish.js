@@ -9,12 +9,14 @@ test('localized featuring labels are removed only from query identity, not real 
 });
 test('collection menus never show track-only artist, album, version, download or next actions',()=>{
   const names=['play','queue','radio','share','play-next','artist','album','playlist','versions','cache-offline','follow','unfollow','remove-queue','remove-history','remove-playlist','details'];
-  function button(action){return {dataset:{moreAction:action},classList:{values:new Set(),toggle(name,on){if(on)this.values.add(name);else this.values.delete(name);}},disabled:false};}
-  const buttons=names.map(button),menu={querySelectorAll:()=>buttons,classList:{contains:()=>false,remove:()=>{}},style:{},offsetWidth:200,offsetHeight:300};
-  const scope={state:{activeSidePanel:'queue',settings:{},offlineCachePending:new Set()},els:{moreMenu:menu},window:{innerWidth:1000,innerHeight:800},trackIsLiked:()=>false,primaryArtistFromItem:()=>({title:'Misleading collection subtitle'}),albumFromItem:()=>null,isOfflineCached:()=>false,downloadFailure:()=>null,artistChannelId:()=>'',isPlaylistCollection:()=>false,activeCollectionPlaylistId:()=>'',setMoreActionLabel:()=>{},checkMoreFollowState:()=>{}};
+  function button(action){return {dataset:{moreAction:action},setAttribute(){},classList:{values:new Set(),toggle(name,on){if(on)this.values.add(name);else this.values.delete(name);}},disabled:false,focus(){this.focused=true;}};}
+  const buttons=names.map(button),menu={setAttribute(){},querySelectorAll:()=>buttons,querySelector:()=>buttons.find(b=>!b.disabled&&!b.classList.values.has('hidden')),classList:{contains:()=>false,remove:()=>{}},style:{},offsetWidth:200,offsetHeight:300};
+  const scope={state:{activeSidePanel:'queue',settings:{},offlineCachePending:new Set()},document:{activeElement:null},componentText:value=>value,els:{moreMenu:menu},window:{innerWidth:1000,innerHeight:800},trackIsLiked:()=>false,primaryArtistFromItem:()=>({title:'Misleading collection subtitle'}),albumFromItem:()=>null,isOfflineCached:()=>false,downloadFailure:()=>null,artistChannelId:()=>'',isPlaylistCollection:()=>false,activeCollectionPlaylistId:()=>'',setMoreActionLabel:()=>{},checkMoreFollowState:()=>{}};
   vm.createContext(scope);for(const name of ['isTrackItem','isPodcastItem','isPlayableBrowseItem','showMoreMenu'])vm.runInContext(declaration(name),scope);
   for(const item of [{id:'LM',browseId:'LM',type:'playlist'},{id:'saved',type:'playlist'},{id:'album',browseId:'MPREb',type:'album'}]){
     scope.showMoreMenu(item,{right:400,top:20});
+    const firstAction=menu.querySelector();
+    if(firstAction)assert.ok(firstAction.focused,'First enabled visible action receives focus');
     for(const action of ['play-next','album','playlist','versions','cache-offline','details'])assert.ok(buttons.find(b=>b.dataset.moreAction===action).classList.values.has('hidden'),`${item.type}: ${action}`);
     if(item.type==='playlist')assert.ok(buttons.find(b=>b.dataset.moreAction==='artist').classList.values.has('hidden'));
   }
@@ -40,7 +42,7 @@ test('durable volume is bounded and lyric loading cannot reset the queue scrolle
   assert.doesNotMatch(declaration('loadCollection'),/skeletonHtml\("hero"\)/);
 });
 test('floating lyric audio clock freezes during buffering, caps lost heartbeats and resumes on fresh anchors',()=>{
-  const scope={state:{playing:true},els:{audio:{paused:false,ended:false,seeking:false,readyState:4}},lyricAudioWaiting:false};vm.createContext(scope);vm.runInContext(declaration('lyricWidgetIsPlaying'),scope);
+  const scope={state:{playing:true},els:{audio:{paused:false,ended:false,seeking:false,readyState:4}},lyricAudioWaiting:false};vm.createContext(scope);vm.runInContext(declaration('playbackClockRunning') + declaration('lyricWidgetIsPlaying'),scope);
   assert.equal(scope.lyricWidgetIsPlaying(),true);scope.lyricAudioWaiting=true;assert.equal(scope.lyricWidgetIsPlaying(),false);scope.lyricAudioWaiting=false;scope.els.audio.readyState=2;assert.equal(scope.lyricWidgetIsPlaying(),false);
   const widget=fs.readFileSync(path.join(root,'src/renderer/lyrics.js'),'utf8'),clock={timelineAnchor:10,timelineAnchorAt:0,timelineRate:1,timelinePlaying:true,performance:{now:()=>9000}};vm.createContext(clock);vm.runInContext(declaration('timelineNow',widget),clock);assert.equal(clock.timelineNow(),12);clock.timelinePlaying=false;assert.equal(clock.timelineNow(),10);clock.timelinePlaying=true;clock.timelineAnchor=30;clock.timelineAnchorAt=8500;assert.equal(clock.timelineNow(),30.5);
 });
@@ -63,10 +65,12 @@ test('searchable language pickers preserve native labels, support country search
   }finally{await browser.close();}
 });
 
-test('Explore hydrates real category artwork with a valid CSS URL while Moods remains text-only',async()=>{
+test('Explore hydrates valid artwork while Moods uses the bundled illustration atlas',async()=>{
   const {chromium}=require('playwright-core'),browser=await chromium.launch({executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true});
   try{
     const page=await browser.newPage();await page.setContent('<div id="moods"></div><div id="explore"></div>');
+    await page.addScriptTag({path:path.join(root,"src/renderer/categoryCovers.js")});
+    await page.route("https://art.test/cover.jpg",route=>route.fulfill({path:path.join(root,"src/assets/auralane-icon.png")}));
     await page.evaluate(source=>{
       window.els={moodsResults:document.getElementById('moods'),exploreResults:document.getElementById('explore')};
       window.uniqueBrowseItems=v=>v;window.browseItemKey=item=>item.params;window.calls=0;
@@ -75,9 +79,11 @@ test('Explore hydrates real category artwork with a valid CSS URL while Moods re
       eval(source);
       const items=[{title:'Focus',browseId:'FEmusic_moods_and_genres_category',params:'focus',stripeColor:123}];
       renderCategoryGrid(els.moodsResults,items);renderCategoryGrid(els.exploreResults,items);
-    },['cssUrl','thumbnailBackground','thumbnailStyle','renderCategoryGrid'].map(name=>declaration(name)).join('\n'));
+    },['cssUrl','thumbnailBackground','thumbnailStyle','renderCategoryGrid'].map(name=>declaration(name).split('\nconst listCovers =')[0]).join('\n'));
     await page.waitForFunction(()=>document.querySelector('#explore .thumb').style.backgroundImage.includes('https://art.test/cover.jpg'));
-    assert.equal(await page.locator('#moods .thumb').count(),0);assert.equal(await page.locator('#explore .category-text-only').count(),0);assert.equal(await page.evaluate(()=>calls),1);
+    assert.equal(await page.locator('#moods .illustrated .thumb').count(),1);
+    assert.equal(await page.locator('#explore .duotone .thumb').getAttribute("data-art"),null);
+    assert.equal(await page.evaluate(()=>calls),1);
   }finally{await browser.close();}
 });
 
@@ -97,7 +103,7 @@ test('Spotify no-match songs are marked and skipped, while network errors and ne
     const bad={id:'bad',spotifySource:{id:'bad'}},good={id:'good',local:true};let plays=0,pauses=0;
     const state={queue:[bad,good],settings:{},playbackFailedIds:new Set(),playbackFailures:new Map(),playbackFailureReasons:new Map(),playbackRetryLimit:2,currentTrack:null};
     const noop=()=>{},scope={state,spotifyPlayRevision:0,window:{location:{origin:'http://local.test'}},els:{audio:{dataset:{},removeAttribute:noop,play:async()=>{plays++;},pause:()=>{pauses++;}},lyricsTitle:{},lyricsStatus:{},lyricsList:{}},blockPlaybackForGame:()=>false,componentText:v=>v,toast:noop,resolveSpotifyTrack:async()=>{throw Object.assign(Error('No match'),{code});},persistQueue:async()=>{},renderQueue:noop,renderNow:noop,playbackFailureMessage:v=>v,patchTrackState:(id,patch)=>{state.queue=state.queue.map(t=>t.id===id?{...t,...patch}:t);},resetPlaybackFormatFallback:noop,beginPlaybackRequest:()=>1,rememberQueueHistory:noop,followCurrentQueueTrack:noop,followCurrentTrackInCollection:noop,maybeAutoLoadMoreQueue:async()=>{},isCurrentPlaybackRequest:()=>true,stopEmbedPlayer:noop,setPlaybackModeLabel:noop,applySelectedAudioOutput:async()=>{},applyAudioStartTime:async()=>{},maybeNotifyTrack:async()=>{},loadLyricsForTrack:noop};
-    vm.createContext(scope);for(const name of ['markPlaybackFailure','playTrack'])vm.runInContext(declaration(name),scope);return{scope,state,bad,good,plays:()=>plays,pauses:()=>pauses};
+    vm.createContext(scope);for(const name of ['queueKey','queueEntryIndex','currentQueueIndex','markPlaybackFailure','playTrack'])vm.runInContext(declaration(name),scope);return{scope,state,bad,good,plays:()=>plays,pauses:()=>pauses};
   }
   const one=fixture('SPOTIFY_NO_MATCH');assert.equal(await one.scope.playTrack(one.bad),true);assert.equal(one.plays(),1);assert.equal(one.state.queue[0].playbackFailed,true);assert.equal(one.state.currentTrack.id,'good');
   const two=fixture('NETWORK_ERROR');assert.equal(await two.scope.playTrack(two.bad),false);assert.equal(two.plays(),0);assert.equal(two.state.queue[0].playbackFailed,undefined);
@@ -115,7 +121,7 @@ test('floating lyrics send pause and resume anchors directly from audio events w
 test('small lyric scrolls animate back without disabling sync; deliberate scrolling unlocks the timeline',()=>{
   const begin=app.indexOf('function handleLyricScrollGesture('),end=app.indexOf('\nels.lyricsList.addEventListener("wheel"',begin);
   let timer,repairs=0;const state={lyricsAutoSync:true,currentTrack:{id:'song'}},host={scrollTop:400,clientHeight:600};
-  const scope={state,els:{rightPanel:host},lyricScrollGestures:new Map(),performance:{now:()=>1000},setTimeout:fn=>{timer=fn;return 1;},clearTimeout:()=>{},cancelAnimationFrame:()=>{},setLyricsAutoSync:value=>{state.lyricsAutoSync=value;},scrollLyricIntoView:()=>repairs++,activeLyricElement:()=>({})};
+  const scope={state,window:{},els:{rightPanel:host},lyricScrollGestures:new Map(),performance:{now:()=>1000},setTimeout:fn=>{timer=fn;return 1;},clearTimeout:()=>{},cancelAnimationFrame:()=>{},setLyricsAutoSync:value=>{state.lyricsAutoSync=value;},scrollLyricIntoView:()=>repairs++,activeLyricElement:()=>({})};
   vm.createContext(scope);vm.runInContext(app.slice(begin,end),scope);
   scope.handleLyricScrollGesture({deltaY:12,target:{closest:()=>null}});assert.equal(state.lyricsAutoSync,true);host.scrollTop=412;timer();assert.equal(repairs,1);assert.equal(state.lyricsAutoSync,true);
   scope.handleLyricScrollGesture({deltaY:150,target:{closest:()=>null}});assert.equal(state.lyricsAutoSync,false);assert.equal(repairs,1);

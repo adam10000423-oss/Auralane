@@ -68,6 +68,66 @@
     return result;
   }
 
+  // Daily progress changes every few seconds. Never rewrite the queues on that path.
+  function openListeningDatabase(factory) {
+    return new Promise((resolve, reject) => {
+      const request = factory.open("auralane-listening", 1);
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore("days");
+        request.result.createObjectStore("snapshots");
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => db.close();
+        resolve(db);
+      };
+    });
+  }
+
+  function transaction(db, stores, mode, run) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(stores, mode);
+      tx.onabort = () => reject(tx.error || new Error("Listening data transaction aborted."));
+      try {
+        const result = run(tx);
+        tx.oncomplete = () => resolve(result?.());
+      } catch (error) {
+        tx.abort();
+        reject(error);
+      }
+    });
+  }
+
+  const stores = ["days", "snapshots"];
+  function replaceRecords(db, entries) {
+    return transaction(db, stores, "readwrite", tx => {
+      for (const [key, value] of entries) {
+        for (const name of stores) tx.objectStore(name).put(value[name], key);
+      }
+    });
+  }
+
+  async function loadRecord(db, storage, key) {
+    const saved = await transaction(db, stores, "readonly", tx => {
+      const days = tx.objectStore("days").get(key);
+      const snapshots = tx.objectStore("snapshots").get(key);
+      return () => days.result || snapshots.result
+        ? { version: 1, days: days.result, snapshots: snapshots.result } : null;
+    });
+    if (saved) return normalize(saved);
+    const raw = storage?.getItem(key);
+    if (!raw) return normalize(null);
+    const original = JSON.parse(raw);
+    if (original?.version !== 1 || !Array.isArray(original.days) || !Array.isArray(original.snapshots)) {
+      throw new Error("Invalid listening data. The original has been preserved.");
+    }
+    await replaceRecords(db, [[key, original]]);
+    // A failed migration or a concurrent update must never erase the original.
+    try { if (storage.getItem(key) === raw) storage.removeItem(key); } catch { /* Already committed. */ }
+    return normalize(original);
+  }
+
   function create(options = {}) {
     if (typeof options.getAccountId !== "function") throw new TypeError("getAccountId callback is required (use a stable guest ID when signed out).");
     const getState = typeof options.state === "function" ? options.state : () => options.state;
@@ -78,6 +138,18 @@
     const life = options.lifecycleTarget || (typeof window === "object" ? window : null);
     let storage = options.storage;
     if (!storage) { try { storage = window.localStorage; } catch { /* Report unavailable storage on first write. */ } }
+    let factory = options.indexedDB;
+    if (!options.storage && factory === undefined) {
+      try { factory = window.indexedDB; } catch { /* Legacy storage remains available. */ }
+    }
+    const database = factory ? openListeningDatabase(factory) : null;
+    let work = Promise.resolve(), ready = work, loading = false;
+    const unreadable = new WeakSet();
+    function enqueue(task) {
+      const result = work.then(task);
+      work = result.catch(() => {});
+      return result;
+    }
     const now = options.now || Date.now;
     const monotonic = options.monotonicNow || (() => performance.now());
     let scope, key, data, pending = false, lastWrite = 0, baseline = null, running = false;
@@ -92,24 +164,49 @@
     }
 
     function report(error) {
-      lastError = error instanceof Error ? error.message : String(error);
+      const message = error?.name === "QuotaExceededError"
+        ? (/^zh/.test(getState().settings?.language || "") ? "儲存空間不足，聆聽紀錄或佇列快照尚未儲存。" : "Not enough space to save listening data.")
+        : error instanceof Error ? error.message : String(error);
+      if (message === lastError) return;
+      lastError = message;
       if (ui) ui.status.textContent = lastError;
       if (options.onError) {
         try { options.onError(new Error(lastError)); } catch { /* Error reporters must not interrupt audio cleanup. */ }
       }
     }
 
-    function write(next = data) {
+    function writeLegacy(next) {
+      lastWrite = monotonic();
       try {
         if (!storage?.setItem) throw new Error("Local storage is unavailable; changes are not saved.");
         const json = JSON.stringify(next);
         if (json.length * 2 > LIMITS.bytes) throw new Error("Listening tools storage limit reached. Delete a snapshot first.");
         storage.setItem(key, json);
         pending = false;
-        lastWrite = monotonic();
         lastError = "";
         return true;
       } catch (error) { report(error); return false; }
+    }
+
+    function write() {
+      if (!database) return writeLegacy(data);
+      const owner = key, record = data;
+      lastWrite = monotonic();
+      pending = false;
+      return enqueue(async () => {
+        if (unreadable.has(record)) return false;
+        try {
+          await transaction(await database, ["days"], "readwrite", tx => {
+            tx.objectStore("days").put(record.days, owner);
+          });
+          if (record === data) lastError = "";
+          return true;
+        } catch (error) {
+          if (record === data) pending = true;
+          report(error);
+          return false;
+        }
+      });
     }
 
     function ensureScope() {
@@ -124,6 +221,32 @@
       running = false;
       undo = null;
       lastError = "";
+      if (database) {
+        const record = data, owner = key;
+        loading = true;
+        ready = enqueue(async () => {
+          try {
+            const saved = await loadRecord(await database, storage, owner);
+            // Audio can already be advancing while IndexedDB opens.
+            for (const entry of record.days) {
+              const existing = saved.days.find(day => day.date === entry.date);
+              if (existing) existing.seconds = Math.min(90000, existing.seconds + entry.seconds);
+              else saved.days.push(entry);
+            }
+            Object.assign(record, saved);
+          } catch (error) {
+            unreadable.add(record);
+            report(error);
+          } finally {
+            if (record === data) {
+              loading = false;
+              pruneDays();
+              render();
+            }
+          }
+        });
+        return true;
+      }
       try {
         const raw = storage?.getItem(key);
         if (raw) {
@@ -211,12 +334,40 @@
 
     function listSnapshots() { ensureScope(); return clone(data.snapshots); }
 
-    function saveSnapshot(name) {
+    function changeSnapshots(change) {
+      const owner = key, record = data;
+      const commit = update => {
+        if (!update) return false;
+        record.snapshots = update.snapshots;
+        if (record === data) {
+          lastError = "";
+          if ("undo" in update) undo = update.undo;
+          render();
+        }
+        return update.result;
+      };
+      if (!database) {
+        const update = change(record.snapshots);
+        if (update && !writeLegacy({ ...record, snapshots: update.snapshots })) throw new Error(lastError);
+        return commit(update);
+      }
+      // Serialize read-modify-write, including automatic backups during rapid queue changes.
+      return enqueue(async () => {
+        if (unreadable.has(record)) throw new Error("Cannot update snapshots until listening data is loaded.");
+        const update = change(record.snapshots);
+        if (!update) return false;
+        await transaction(await database, ["snapshots"], "readwrite", tx => {
+          tx.objectStore("snapshots").put(update.snapshots, owner);
+        });
+        return commit(update);
+      });
+    }
+
+    function saveSnapshot(name, { automatic = false } = {}) {
       ensureScope();
       const state = getState();
       if (!Array.isArray(state.queue) || !state.queue.length) throw new Error("The queue is empty.");
       if (state.queue.length > LIMITS.tracks) throw new Error(`Snapshots support up to ${LIMITS.tracks} tracks; the queue was not truncated.`);
-      if (data.snapshots.length >= LIMITS.snapshots) throw new Error(`Keep up to ${LIMITS.snapshots} snapshots. Delete one first.`);
       const tracks = state.queue.map(trackData);
       if (tracks.some((track) => !track)) throw new Error("The queue contains a track without an ID.");
       const currentIndex = Number.isInteger(state.currentIndex) && tracks[state.currentIndex]?.id === state.currentTrack?.id
@@ -227,43 +378,41 @@
         createdAt: now(), tracks, currentIndex: Math.max(0, currentIndex),
         position: currentIndex >= 0 && !audio.dataset?.gamePlayer ? number(Number(audio.currentTime)) : 0
       });
-      const next = { ...data, snapshots: [snapshot, ...data.snapshots] };
-      if (!write(next)) throw new Error(lastError);
-      data = next;
-      render();
-      return clone(snapshot);
+      if (JSON.stringify(snapshot).length * 2 > LIMITS.bytes) throw new Error("Snapshot storage limit reached.");
+      return changeSnapshots(entries => {
+        let kept = 0;
+        const previous = automatic ? entries.filter(entry => !entry.name.startsWith("Auto: ") || ++kept <= 4) : entries;
+        if (previous.length >= LIMITS.snapshots) throw new Error(`Keep up to ${LIMITS.snapshots} snapshots. Delete one first.`);
+        return { snapshots: [snapshot, ...previous], result: clone(snapshot) };
+      });
     }
 
     function deleteSnapshot(id) {
       ensureScope();
-      const index = data.snapshots.findIndex((entry) => entry.id === id);
-      if (index < 0) return false;
-      const entry = data.snapshots[index];
-      const next = { ...data, snapshots: data.snapshots.filter((item) => item.id !== id) };
-      if (!write(next)) throw new Error(lastError);
-      data = next;
-      undo = { entry, index, scope };
-      render();
-      return true;
+      const account = scope;
+      return changeSnapshots(entries => {
+        const index = entries.findIndex(entry => entry.id === id);
+        if (index < 0) return null;
+        return { snapshots: entries.filter(item => item.id !== id), undo: { entry: entries[index], index, scope: account }, result: true };
+      });
     }
 
     function undoDelete() {
       ensureScope();
-      if (!undo || undo.scope !== scope) return false;
-      if (data.snapshots.length >= LIMITS.snapshots) throw new Error("Delete another snapshot before undoing.");
-      const snapshots = [...data.snapshots];
-      snapshots.splice(Math.min(undo.index, snapshots.length), 0, undo.entry);
-      const next = { ...data, snapshots };
-      if (!write(next)) throw new Error(lastError);
-      data = next;
-      undo = null;
-      render();
-      return true;
+      const deleted = undo;
+      return changeSnapshots(entries => {
+        if (!deleted || deleted !== undo || deleted.scope !== scope) return null;
+        if (entries.length >= LIMITS.snapshots) throw new Error("Delete another snapshot before undoing.");
+        const snapshots = [...entries];
+        snapshots.splice(Math.min(deleted.index, snapshots.length), 0, deleted.entry);
+        return { snapshots, undo: null, result: true };
+      });
     }
 
     async function restoreSnapshot(id, settings = {}) {
       if (options.canRestore?.() === false) throw new Error("The room host controls the queue.");
       ensureScope();
+      if (loading) throw new Error("Listening data is still loading.");
       if (busy) throw new Error("A snapshot restore is already in progress.");
       const state = getState();
       if (state.settings?.queueLock) throw new Error("Unlock the queue before restoring a snapshot.");
@@ -336,6 +485,53 @@
         mime: format === "json" ? "application/json" : "text/csv", content };
     }
 
+    // Keep the v1 backup wire format, including accounts that are not currently active.
+    async function exportStorage() {
+      if (!database) return {};
+      sample();
+      if (pending) write();
+      return enqueue(async () => {
+        if (pending || unreadable.has(data)) throw new Error("Listening data could not be saved before export.");
+        const records = new Map();
+        await transaction(await database, stores, "readonly", tx => {
+          for (const name of stores) {
+            const cursor = tx.objectStore(name).openCursor();
+            cursor.onsuccess = () => {
+              const item = cursor.result;
+              if (!item) return;
+              if (!records.has(item.key)) records.set(item.key, normalize(null));
+              records.get(item.key)[name] = item.value;
+              item.continue();
+            };
+          }
+        });
+        return Object.fromEntries([...records].map(([id, record]) => [id, JSON.stringify(record)]));
+      });
+    }
+
+    async function importStorage(entries) {
+      if (!database) return entries;
+      const records = entries.filter(([id]) => id.startsWith(PREFIX)).map(([id, raw]) => {
+        const parsed = JSON.parse(raw);
+        if (parsed?.version !== 1 || !Array.isArray(parsed.snapshots) || !Array.isArray(parsed.days)) throw new Error("Invalid listening backup.");
+        return [id, normalize(parsed)];
+      });
+      if (records.length) await enqueue(async () => {
+        await replaceRecords(await database, records);
+        for (const [id, record] of records) {
+          if (id === key) {
+            Object.assign(data, record);
+            unreadable.delete(data);
+            pending = false;
+            undo = baseline = null;
+            render();
+          }
+          try { storage?.removeItem(id); } catch { /* The database now owns this account. */ }
+        }
+      });
+      return entries.filter(([id]) => !id.startsWith(PREFIX));
+    }
+
     function node(tag, text, className) {
       const element = doc.createElement(tag);
       if (text !== undefined) element.textContent = text;
@@ -370,7 +566,7 @@
       ui.list.replaceChildren();
       ui.count.textContent = `${data.snapshots.length}/${LIMITS.snapshots}`;
       ui.undo.disabled = !undo || busy;
-      ui.save.disabled = busy;
+      ui.save.disabled = busy || loading || unreadable.has(data);
       if (!data.snapshots.length) ui.list.append(node("p", "No queue snapshots.", "alt-muted"));
       for (const entry of data.snapshots) {
         const row = node("li", undefined, "alt-snapshot");
@@ -401,7 +597,7 @@
       name.setAttribute("aria-label", "Snapshot name");
       const save = node("button", "Save queue"); save.type = "submit";
       form.append(name, save);
-      form.addEventListener("submit", (event) => { event.preventDefault(); action(() => { saveSnapshot(name.value); name.value = ""; }, "Queue saved."); });
+      form.addEventListener("submit", (event) => { event.preventDefault(); action(async () => { await saveSnapshot(name.value); name.value = ""; }, "Queue saved."); });
       const row = node("div", undefined, "alt-actions");
       const label = node("label", undefined, "alt-check");
       const autoplay = node("input"); autoplay.type = "checkbox";
@@ -455,10 +651,11 @@
     }, 1000);
 
     return {
-      mount, render, saveSnapshot, listSnapshots, restoreSnapshot, deleteSnapshot, undoDelete, summary, exportStats,
+      mount, render, saveSnapshot, listSnapshots, restoreSnapshot, deleteSnapshot, undoDelete, summary, exportStats, exportStorage, importStorage,
       tick: () => { if (!disposed) sample(); },
-      refreshAccount: () => { ensureScope(); if (!audio.paused && audio.readyState >= 3) begin(); render(); },
-      flush: () => { sample(); return !pending || write(); },
+      get ready() { return ready; },
+      refreshAccount: () => { ensureScope(); if (!audio.paused && audio.readyState >= 3) begin(); render(); return ready; },
+      flush: () => { sample(); return pending ? write() : database ? work.then(() => !pending && !unreadable.has(data)) : true; },
       destroy: () => {
         if (disposed) return;
         try { stop(true); }
@@ -468,6 +665,7 @@
           listeners.forEach((remove) => remove());
           panel?.remove(); panel = null; ui = null;
         }
+        if (database) return work.then(() => database.then(db => db.close(), () => {}));
       }
     };
   }

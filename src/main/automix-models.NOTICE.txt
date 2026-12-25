@@ -1,0 +1,36 @@
+Optional Automix assets (downloaded, not included in the application payload)
+
+Beat This! final0 model: Copyright (c) 2024 Institute of Computational
+Perception, JKU Linz, Austria. https://github.com/CPJKU/beat_this
+
+open-unmix umxhq vocal model: Copyright (c) 2019 Inria
+(Fabian-Robert Stoter, Antoine Liutkus). https://github.com/sigsep/open-unmix-pytorch
+
+ONNX Runtime: Copyright (c) Microsoft Corporation.
+https://github.com/microsoft/onnxruntime
+
+All three assets use the MIT License:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Model files are pinned to BitChord commit
+06b658585891248bb7dafa117000b22540a96673 as a distribution of the MIT weights;
+this does not import or relicense BitChord's GPL/AGPL engine or preprocessing.
+Auralane's preprocessing and scheduling implementations are independent.
+The existing SoundTouch dependency retains its separate MPL-2.0 notice.

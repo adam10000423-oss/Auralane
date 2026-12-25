@@ -4,11 +4,33 @@
 .workspace-dialog > header h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
 .workspace-dialog-body { padding: 20px 24px; max-height: calc(100vh - 170px); overflow-y: auto; overscroll-behavior: contain; }
 .workspace-dialog [hidden] { display: none !important; }
-.workspace-icon { width: 36px; height: 36px; min-width: 36px; flex: 0 0 36px; display: inline-grid; place-items: center; border-radius: 8px; }
+.workspace-icon {
+  appearance: none; box-sizing: border-box; width: 36px; height: 36px; min-width: 36px;
+  flex: 0 0 36px; display: inline-grid; place-items: center; padding: 0; line-height: 0;
+  border: 1px solid var(--line-soft); border-radius: 8px;
+  background: var(--action-fill, var(--button)); color: var(--ink); cursor: pointer;
+}
+.workspace-icon:disabled { opacity: .45; cursor: default; }
+@media (hover:hover) {
+  .workspace-icon:hover:not(:disabled) { background: var(--action-hover, var(--button-hover)); }
+}
 .workspace-icon svg { width: 19px; height: 19px; }
 .workspace-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .automix-status { position: absolute; bottom: 6px; left: 16px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; pointer-events: none; }
 .automix-status[hidden] { display: none; }
+.automix-status { pointer-events: auto; border: 0; padding: 0; background: transparent; cursor: pointer; }
+.compact-player .automix-status.automix-menu-button:not([hidden]) { display: flex; position: static; width: 100%; min-height: 34px; max-width: none; padding: 6px; color: var(--ink); font-size: 13px; }
+.automix-monitor { position: fixed; right: 24px; bottom: 114px; z-index: 120; width: min(420px, calc(100vw - 32px)); padding: 16px; border: 1px solid var(--line, #8885); border-radius: 8px; background: var(--surface, #202024); color: var(--ink, #fff); box-shadow: 0 8px 32px #0004; }
+.automix-monitor[hidden] { display: none; }
+.automix-monitor > button { float: right; width: 28px; height: 28px; }
+.automix-monitor > progress { width: 100%; height: 8px; margin-top: 12px; accent-color: var(--accent); }
+.automix-monitor > output { display: block; margin-top: 8px; text-align: center; font-variant-numeric: tabular-nums; font-size: 13px; }
+.automix-decks { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; }
+.automix-decks > div { min-width: 0; display: grid; justify-items: center; gap: 8px; }
+.automix-decks img { width: 96px; height: 96px; max-width: 100%; object-fit: cover; border-radius: 4px; }
+.automix-decks span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+body[data-material=glass]:not([data-reduce-transparency=true]) .automix-monitor { background: color-mix(in srgb, var(--surface) var(--glass-surface-fill, 65%), transparent); backdrop-filter: blur(18px); border-color: var(--glass-rim); box-shadow: var(--glass-shadow); }
+@media (prefers-reduced-transparency: reduce) { body[data-material=glass] .automix-monitor { background: var(--surface) !important; backdrop-filter: none !important; } }
 .workspace-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .workspace-field > span { font-size: 13px; color: var(--muted); }
 .workspace-dialog :is(input, select, button) { font: inherit; max-width: 100%; }

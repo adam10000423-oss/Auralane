@@ -33,7 +33,7 @@ test("host/join UI synchronizes real audio timelines, restores personal queue, a
           if (i === 0 && type === "online.create") await new Promise(resolve => { releaseCreation = resolve; });
           const value = await ({ "online.status": () => client.status(), "online.create": () => client.create(payload.name, payload.permissions),
             "online.join": () => client.join(payload.name, payload.code), "online.leave": () => client.leave(),
-            "online.publish": () => client.publish(payload.tracks), "online.playback": () => client.playback(payload),
+            "online.publish": () => client.publish(payload.tracks,payload.expectedSeq), "online.playback": () => client.playback(payload),
             "online.permissions": () => client.permissions(payload.permissions), "online.action": () => client.action(payload),
             "online.configure": () => client.configure(payload.url) })[type]();
           return { ok: true, value };
@@ -99,6 +99,11 @@ test("host/join UI synchronizes real audio timelines, restores personal queue, a
       await guest.waitForFunction(key=>controls.can(key),key);
     }
     assert.equal(await guest.locator('#playButton').isDisabled(),false);
+    const obsolete=structuredClone(clients[1].status());
+    obsolete.state.seq=Math.max(0,obsolete.state.seq-1);
+    obsolete.state.permissions={...obsolete.state.permissions,playPause:false};
+    await guest.evaluate(payload=>roomEvent({type:"online.state",payload}),obsolete);
+    assert.equal(await guest.evaluate(()=>controls.can("playPause")),true,"An older room status must not revoke newer permissions");
     assert.equal(await guest.evaluate(()=>controls.perform('playPause',{playing:true})),true);
     await host.waitForFunction(()=>!document.querySelector('audio').paused);
     assert.equal(await guest.evaluate(()=>controls.perform('seek',{position:18})),true);

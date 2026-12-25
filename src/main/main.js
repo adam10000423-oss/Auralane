@@ -97,7 +97,7 @@ const { autoUpdater } = require("electron-updater");
 const { transliterate } = require("transliteration");
 const { YouTube, parseCookieString } = require("./innertube");
 const { PoTokenProvider } = require("./poToken");
-const { findLyrics, parseLyrics, searchLyricsCandidates, lyricsFromTranscriptResponse, lyricsTextFromLines, sanitizeTranslationResult, translateLyrics } = require("./lyrics");
+const { findLyrics, parseLyrics, searchLyricsCandidates, lyricsFromTranscriptResponse, lyricsFromMusicResponse, lyricsTextFromLines, sanitizeTranslationResult, translateLyrics } = require("./lyrics");
 const { createOfflineCache } = require("./offlineCache");
 const { readStore, writeStore, clearStore } = require("./store");
 const { mergePlaybackSession } = require("./playbackSession");
@@ -223,6 +223,7 @@ async function artworkDominantColor(urls = []) {
 
 function setYouTubeAuth(nextState) {
   youtube?.setAuth(nextState);
+  if (youtube) require("./musicVideo").invalidate(youtube);
   canonicalMetadataYouTube?.setAuth(nextState);
 }
 
@@ -1527,6 +1528,10 @@ function registerIpc() {
     writeStore(state);
     return { ...state.preferences };
   });
+  ipcMain.handle("artwork:fetch-image", (event, value) => {
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error("Untrusted artwork request.");
+    return require("./playerArtwork").fetchPlayerArtwork(value);
+  });
   ipcMain.handle("artwork:pick-local",async event=>{
     if(event.sender!==mainWindow?.webContents||event.senderFrame!==event.sender.mainFrame)throw new Error("Untrusted artwork picker.");
     const account=workspacePreferences.read(state).workspaceAccount;
@@ -1801,7 +1806,7 @@ function registerIpc() {
     return { ok: true };
   });
   ipcMain.handle("ytm:search-artists", async (_event, query) => youtube.searchArtists(query));
-  ipcMain.handle("ytm:home", async (_event, payload = {}) => youtube.home(payload.params || null, payload.browseId || "FEmusic_home"));
+  ipcMain.handle("ytm:home", async (_event, payload = {}) => youtube.home(payload.params || null, payload.browseId || "FEmusic_home", payload.continuation, payload.language));
   ipcMain.handle("ytm:explore", async () => youtube.explore());
   ipcMain.handle("ytm:charts", async () => youtube.charts());
   ipcMain.handle("ytm:new-releases", async () => youtube.newReleases());
@@ -1856,7 +1861,16 @@ function registerIpc() {
   ipcMain.handle("ytm:playlist", async (_event, playlistId) => youtube.playlist(playlistId));
   ipcMain.handle("ytm:queue", async (_event, payload) => youtube.queue(payload || {}));
   ipcMain.handle("ytm:playback", async (_event, payload) => {
+    if (payload.mediaType === "song" && payload.fromVideo) {
+      return registerOnlineAudioStream(await require("./musicVideo").resolveSong(youtube,payload));
+    }
     try {
+      if (payload.mediaType === "video") {
+        const playback = await require("./musicVideo").resolve(youtube, payload);
+        const audio = registerOnlineAudioStream(playback);
+        const video = playback.videoStreamUrl ? registerOnlineAudioStream({ ...playback, streamUrl: playback.videoStreamUrl, mimeType: playback.videoMimeType }) : null;
+        return { ...audio, ...(video ? { videoStreamUrl: video.streamUrl } : {}) };
+      }
       return registerOnlineAudioStream(await youtube.playback(
         payload.videoId,
         payload.playlistId || null,
@@ -1871,11 +1885,16 @@ function registerIpc() {
     }
   });
   ipcMain.handle("lyrics:find", async (_event, payload = {}) => {
+    if (payload.track?.lyricsMediaType === "video") return require("./lyricsLookup").createLyricsLookup({ youtube, lyrics: require("./lyrics") }).find(payload);
     const track = payload?.track || payload;
     const options = payload?.options || {};
     const provider = String(options.provider || "auto");
     try {
       const canonicalLookupPromise = canonicalLyricsLookup(track, options);
+      if (provider === "youtube-music") {
+        const allowed=options.includeYouTube!==false&&(!Array.isArray(options.providers)||options.providers.includes(provider));
+        return lyricsFromMusicResponse(allowed&&(track?.id||track?.videoId)?await youtube.getMusicLyrics(track.id||track.videoId):null,track);
+      }
       const loadTranscript = async () => {
         if (!track?.id && !track?.videoId) {
           return lyricsFromTranscriptResponse(null, track);
@@ -1891,6 +1910,9 @@ function registerIpc() {
 
       const lookup = await canonicalLookupPromise;
       const result = await findLyrics(lookup.track, lookup.options);
+      if(provider==="auto"&&options.includeYouTube!==false&&(!Array.isArray(options.providers)||options.providers.includes("youtube-music"))&&(!result?.found||!result.lines?.length)){
+        try{const music=lyricsFromMusicResponse(await youtube.getMusicLyrics(track.id||track.videoId),track);if(music.found)return {...music,attemptedProviders:[...(result.attemptedProviders||[]),"YouTube Music"]};}catch{}
+      }
       if (provider === "auto" && options.includeYouTube !== false && (!Array.isArray(options.providers) || options.providers.includes("youtube-transcript")) && (!result?.found || !result.lines?.length)) {
         try {
           const transcript = await loadTranscript();
@@ -1993,10 +2015,13 @@ function registerIpc() {
     };
   });
   ipcMain.handle("lyrics:search", async (_event, payload = {}) => {
+    if (payload.track?.lyricsMediaType === "video") return require("./lyricsLookup").createLyricsLookup({ youtube, lyrics: require("./lyrics") }).search(payload);
     const track = payload?.track || payload;
     const options = payload?.options || {};
     const canonicalLookupPromise = canonicalLyricsLookup(track, options);
-    const transcriptPromise = options.includeYouTube !== false && (track?.id || track?.videoId)
+    const musicPromise=options.includeYouTube!==false&&(!Array.isArray(options.providers)||options.providers.includes("youtube-music"))&&(track?.id||track?.videoId)
+      ? Promise.race([youtube.getMusicLyrics(track.id||track.videoId),...(options.noTimeout?[]:[rejectAfter(LYRICS_TRANSCRIPT_TIMEOUT_MS,"YouTube Music timed out")])]).then(value=>({value}),error=>({error})):null;
+    const transcriptPromise = options.includeYouTube !== false && (!Array.isArray(options.providers)||options.providers.includes("youtube-transcript")) && (track?.id || track?.videoId)
       ? (options.noTimeout
           ? youtube.getTranscript(track.id || track.videoId)
           : Promise.race([
@@ -2006,6 +2031,11 @@ function registerIpc() {
       : null;
     const lookup = await canonicalLookupPromise;
     const result = await searchLyricsCandidates(lookup.track, lookup.options);
+    if(musicPromise){
+      const outcome=await musicPromise;result.attemptedProviders.push("YouTube Music");
+      if(outcome.error){const error=friendlyLyricsSearchError("YouTube Music",outcome.error);if(error)result.errors.push(error);}
+      else{const music=lyricsFromMusicResponse(outcome.value,track);if(music.found&&music.lines?.length)result.candidates.push({...music,sourceId:`youtube-music:${track.id||track.videoId}`,lineCount:music.lines.length,trackDuration:Number(track.duration||music.duration||0)||null,preview:music.lines.slice(0,3).map(line=>line.text).join(" / "),score:.5});}
+    }
 
     if (transcriptPromise) {
       try {

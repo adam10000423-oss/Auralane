@@ -36,7 +36,7 @@ test("a manual lyric choice while providers are pending survives the automatic s
     lyricsSearchRequest: 0, lyricsSelectionRevision: 0, settings: {}, lyricsUserSelected: false };
   let commits = 0, renders = 0;
   const noop = () => {};
-  const context = { state, els: {}, console, lyricsCacheKey: () => "song", toast: noop,
+  const context = { state, els: {}, console, lyricsContextTrack:()=>state.currentTrack,localLyricsKey:()=>"song",lyricsContextIsCurrent:track=>track===state.currentTrack,lyricsCacheKey: () => "song", toast: noop,
     enabledLyricsSearchProviders: () => ["test"], lyricsProviderLabelByKey: x => x,
     setLyricsProviderState: noop, selectedLyricsMemoryForTrack: () => null,
     savedLyricsCandidateForTrack: () => null, localLyricsCandidateForTrack: () => null,
@@ -48,7 +48,9 @@ test("a manual lyric choice while providers are pending survives the automatic s
     removeLyricsPendingProvider: noop, cacheLyricsSearchState: noop,
     persistAutomaticLyricsSelection: async () => { commits++; return { result: {} }; },
     renderLyrics: () => { renders++; } };
-  const work = vm.runInNewContext(`${app.slice(from, to)}\nsearchLyricsCandidatesForCurrent()`, context);
+  const cache = app.indexOf("function usableVideoCache(");
+  const cacheFunction = app.slice(cache,app.indexOf("\n}",cache)+2);
+  const work = vm.runInNewContext(`${cacheFunction}\n${app.slice(from, to)}\nsearchLyricsCandidatesForCurrent()`, context);
   await searching;
   state.lyricsSelectionRevision++;
   state.lyricsUserSelected = true;

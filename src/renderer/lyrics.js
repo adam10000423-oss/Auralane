@@ -25,24 +25,28 @@ let timelineRate = 1;
 const WIDGET_UI_FALLBACKS = {
   en: {},
   "zh-TW": {
+    "Desktop lyrics":"浮動歌詞", "Floating lyric controls":"浮動歌詞控制",
     "Current lyrics (single line)": "目前歌詞（單行）", "Current lyrics and next line": "目前歌詞與下一行",
     "Current lyrics and translation": "目前歌詞與翻譯", "Switch display mode": "切換顯示模式",
     "Move to top of screen": "移到螢幕上方", "Close floating lyrics": "關閉浮動歌詞",
     "Drag to move floating lyrics": "拖曳以移動浮動歌詞", "No translation available": "沒有可用的翻譯"
   },
   "zh-CN": {
+    "Desktop lyrics":"浮动歌词", "Floating lyric controls":"浮动歌词控制",
     "Current lyrics (single line)": "当前歌词（单行）", "Current lyrics and next line": "当前歌词与下一行",
     "Current lyrics and translation": "当前歌词与翻译", "Switch display mode": "切换显示模式",
     "Move to top of screen": "移到屏幕顶部", "Close floating lyrics": "关闭浮动歌词",
     "Drag to move floating lyrics": "拖动以移动浮动歌词", "No translation available": "没有可用的翻译"
   },
   ja: {
+    "Desktop lyrics":"フローティング歌詞", "Floating lyric controls":"歌詞ウィンドウの操作",
     "Current lyrics (single line)": "現在の歌詞（1行）", "Current lyrics and next line": "現在の歌詞と次の行",
     "Current lyrics and translation": "現在の歌詞と翻訳", "Switch display mode": "表示モードを切り替え",
     "Move to top of screen": "画面上部へ移動", "Close floating lyrics": "フローティング歌詞を閉じる",
     "Drag to move floating lyrics": "ドラッグしてフローティング歌詞を移動", "No translation available": "翻訳はありません"
   },
   ko: {
+    "Desktop lyrics":"플로팅 가사", "Floating lyric controls":"플로팅 가사 컨트롤",
     "Current lyrics (single line)": "현재 가사(한 줄)", "Current lyrics and next line": "현재 가사와 다음 줄",
     "Current lyrics and translation": "현재 가사와 번역", "Switch display mode": "표시 모드 전환",
     "Move to top of screen": "화면 위로 이동", "Close floating lyrics": "플로팅 가사 닫기",
@@ -67,6 +71,7 @@ function applyWidgetLanguage() {
   dockButton.setAttribute("aria-label", dockButton.title);
   closeButton.title = widgetText("Close floating lyrics");
   closeButton.setAttribute("aria-label", closeButton.title);
+  document.querySelector(".widget-controls")?.setAttribute("aria-label", widgetText("Floating lyric controls"));
   document.querySelector(".drag-surface")?.setAttribute("title", widgetText("Drag to move floating lyrics"));
 }
 
@@ -78,13 +83,19 @@ window.metro.onLyricUpdate((nextPayload) => {
   if (!nextPayload) return;
   if(nextPayload.clockOnly){
     if(nextPayload.trackId!==payload?.trackId)return;
-    payload={...payload,...nextPayload,clockOnly:false};anchorTimeline(payload);selectTimelineLine(timelineNow());renderPayload();return;
+    payload = { ...payload, ...nextPayload, clockOnly: false };
+    anchorTimeline(payload);
+    if (selectTimelineLine(timelineNow())) renderPayload();
+    else ensureAnimationLoop();
+    return;
   }
   const trackChanged = Boolean(nextPayload.trackId && nextPayload.trackId !== payload?.trackId);
   payload = nextPayload;
+  document.body.classList.toggle("lyrics-untimed", Boolean(payload.untimed));
   applyWidgetLanguage();
+  // The timing, words or translation can change without the track or line ID changing.
+  renderedLineKey = "";
   if (trackChanged) {
-    renderedLineKey = "";
     currentEl.replaceChildren();
     secondaryEl.textContent = "";
     secondaryEl.hidden = true;
@@ -109,6 +120,9 @@ dockButton.addEventListener("click", () => {
 
 closeButton.addEventListener("click", () => {
   window.metro.toggleLyricWindow();
+});
+window.addEventListener("keydown", event => {
+  if (event.key === "Escape") { event.preventDefault(); window.metro.toggleLyricWindow(); }
 });
 
 window.addEventListener("resize", fitText, { passive: true });
@@ -152,13 +166,11 @@ function timelineNow() {
 function selectTimelineLine(now) {
   const lines = Array.isArray(payload?.lines) ? payload.lines : [];
   if (!lines.length) {
-    const nextKey = `plain:${payload?.trackId || payload?.trackTitle || ""}:${payload?.currentLine || ""}`;
-    const changed = nextKey !== renderedLineKey || payload.current !== null || payload.next !== null;
     payload.current = null;
     payload.next = null;
-    payload.currentLine = payload.trackTitle || payload.currentLine || "Auralane";
+    payload.currentLine = payload.untimed ? payload.currentLine : payload.trackTitle || payload.currentLine || "Auralane";
     payload.nextLine = payload.nextLine || "";
-    return changed;
+    return renderedLineKey !== `plain:${payload.currentLine || ""}`;
   }
 
   let low = 0;
@@ -250,7 +262,7 @@ function ensureAnimationLoop() {
     const now = timelineNow();
     if (selectTimelineLine(now)) renderPayload(false);
     updateWordProgress(now);
-    if (timelinePlaying && (Array.isArray(payload?.lines) || currentEl.querySelector(".karaoke-word"))) {
+    if (timelinePlaying && payload?.lines?.length && performance.now() - timelineAnchorAt < 2000) {
       animationFrame = requestAnimationFrame(tick);
     }
   };

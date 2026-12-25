@@ -20,9 +20,11 @@ test("theme text contrast reaches WCAG AA on both light and dark surfaces, inclu
 test("the first arriving word-synced lyric displays before slower providers finish and is not replaced",async()=>{
   let slow,shown=[];const state={currentTrack:{id:"song",title:"Song"},settings:{},lyricsPrefetchCandidates:new Map(),lyricsSearchRequest:0,lyricsSelectionRevision:0,lyricsUserSelected:false};
   const noop=()=>{},word={sourceId:"fast",providerKey:"fast",title:"Song",found:true,synced:true,lines:[{time:1,text:"original",words:[{start:1,end:2,text:"original"}]}]},plain={sourceId:"slow",providerKey:"slow",title:"Song",found:true,synced:true,lines:[{time:1,text:"other"}]};
-  const scope={state,els:{},console,lyricsCacheKey:()=>"song",enabledLyricsSearchProviders:()=>["slow","fast"],lyricsProviderLabelByKey:v=>v,setLyricsProviderState:noop,selectedLyricsMemoryForTrack:()=>null,savedLyricsCandidateForTrack:()=>null,localLyricsCandidateForTrack:()=>null,
+  const scope={state,els:{},console,lyricsLikelyIncomplete:()=>false,lyricsContextTrack:()=>state.currentTrack,localLyricsKey:()=>"song",lyricsContextIsCurrent:track=>track===state.currentTrack,lyricsCacheKey:()=>"song",enabledLyricsSearchProviders:()=>["slow","fast"],lyricsProviderLabelByKey:v=>v,setLyricsProviderState:noop,selectedLyricsMemoryForTrack:()=>null,savedLyricsCandidateForTrack:()=>null,localLyricsCandidateForTrack:()=>null,
     appendLyricsSearchCandidates:values=>{for(const candidate of values)if(!state.lyricsSearchCandidates.some(v=>v.sourceId===candidate.sourceId))state.lyricsSearchCandidates.push(candidate);},renderLyricsCandidateList:noop,selectPreferredLyricsCandidate:noop,updateLyricsSearchStatus:noop,updateLyricsToolState:noop,resolveLyricsSearchIdentity:async()=>({title:"Song",artist:"Artist"}),searchDefinitionForProvider:p=>({provider:p,options:{p}}),lyricsSearchArtistFromTrack:()=>"Artist",removeLyricsPendingProvider:noop,cacheLyricsSearchState:noop,lyricsCandidateToResult:v=>v,lyricsContentKey:v=>v.sourceId,persistAutomaticLyricsSelection:async()=>({}),renderLyrics:v=>{state.lyrics=v;shown.push(v.sourceId);},window:{metro:{searchLyrics:(_track,options)=>options.p==="fast"?Promise.resolve({candidates:[word]}):new Promise(r=>{slow=r;})}}};
-  vm.createContext(scope);vm.runInContext(declaration("searchLyricsCandidatesForCurrent"),scope);const pending=scope.searchLyricsCandidatesForCurrent();await new Promise(r=>setImmediate(r));assert.deepEqual(shown,["fast"]);slow({candidates:[plain]});await pending;assert.deepEqual(shown,["fast"]);
+  vm.createContext(scope);
+  vm.runInContext(declaration("usableVideoCache"),scope);
+  vm.runInContext(declaration("searchLyricsCandidatesForCurrent"),scope);const pending=scope.searchLyricsCandidatesForCurrent();await new Promise(r=>setImmediate(r));assert.deepEqual(shown,["fast"]);slow({candidates:[plain]});await pending;assert.deepEqual(shown,["fast"]);
 });
 test("queue placeholder remains full-height and tracks the insertion target without changing stored order",()=>{
   const css=fs.readFileSync(path.join(__dirname,"../src/renderer/workspacePolish.css"),"utf8");assert.match(css,/\.queue-row\.dragging\s*\{[^}]*display:grid !important;visibility:hidden/);
@@ -31,6 +33,7 @@ test("queue placeholder remains full-height and tracks the insertion target with
 
 test("Play next starts lyric prefetch before queue persistence finishes",async()=>{
   let complete;const prefetch=[];const scope={state:{currentTrack:{id:"a"},queue:[{id:"a"}]},queueMutationBlocked:()=>false,isTrackItem:()=>true,toast:()=>{},renderQueue:()=>{},persistQueue:()=>new Promise(r=>{complete=r;}),prefetchSingleTrackLyrics:track=>prefetch.push(track.id)};
+  scope.componentText = String;
   vm.createContext(scope);vm.runInContext(declaration("playNext"),scope);const work=scope.playNext({id:"b",title:"Next"});await new Promise(r=>setImmediate(r));assert.deepEqual(prefetch,["b"]);complete();await work;
 });
 
@@ -40,7 +43,7 @@ test("real controls clear text with events, hide obsolete provider settings and 
     await page.addStyleTag({path:path.join(__dirname,"../src/renderer/workspacePolish.css")});await page.addScriptTag({path:path.join(__dirname,"../src/renderer/workspacePolish.js")});
     await page.evaluate(()=>{window.events=[];document.querySelector('#query').addEventListener('input',()=>events.push('input'));document.querySelector('#query').addEventListener('change',()=>events.push('change'));AuralaneWorkspacePolish.init({state:{settings:{}},setIconButton:(button,icon,title)=>{button.textContent=icon;button.title=title;},refreshLikes:()=>{},applyScheme:()=>{},save:()=>{},expand:()=>{}});});
     await page.locator('#query + .input-clear').click();assert.equal(await page.locator('#query').inputValue(),"");assert.deepEqual(await page.evaluate(()=>events),["input","change"]);assert.equal(await page.locator('#settingsLyricsSource').isVisible(),false);
-    await page.evaluate(source=>{window.state={queueDragFrom:0};window.els={queueList:document.querySelector('#queueList')};eval(source);markQueueDropTarget(document.querySelector('[data-index="2"]'),3);},declaration('markQueueDropTarget'));
+    await page.evaluate(source=>{window.state={queueDragFrom:0};window.queueRowMotions=new WeakMap();window.els={queueList:document.querySelector('#queueList'),rightPanel:document.querySelector('#queueList')};eval(source);markQueueDropTarget(document.querySelector('[data-index="2"]'),3);},declaration('markQueueDropTarget'));
     const drag=await page.evaluate(()=>({order:[...document.querySelector('#queueList').children].map(el=>el.dataset.index),height:document.querySelector('.dragging').getBoundingClientRect().height,display:getComputedStyle(document.querySelector('.dragging')).display}));assert.deepEqual(drag.order,["1","2","0"]);assert.equal(drag.height,80);assert.equal(drag.display,"grid");
   }finally{await browser.close();}
 });

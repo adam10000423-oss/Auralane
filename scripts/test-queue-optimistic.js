@@ -6,9 +6,10 @@ function setup() {
   const frames = [], state = { queue: [{ id:"a" },{ id:"b" },{ id:"c" }], currentTrack:{ id:"b" }, currentIndex:1, queueSource:{title:"Queue"} };
   let resolve, reject;
   const saving = new Promise((a,b)=>{resolve=a;reject=b;});
-  const scope = { state, frames, owner:"a", queueMutationBlocked:()=>false, captureQueueBackup:()=>{}, uniqueTracks: v=>v,
+  const scope = { state, frames, window:{},owner:"a", queueMutationBlocked:()=>false, captureQueueBackup:()=>{}, uniqueTracks: v=>v,
     accountStorageId:()=>scope.owner, renderQueue:()=>frames.push(state.queue.map(t=>t.id).join(",")), renderNow:()=>{}, persistQueue:()=>saving, toast:()=>{} };
-  vm.createContext(scope); vm.runInContext(body("setQueue") + "\n" + body("reorderQueueItem"),scope);
+  const queueHelpers = source.slice(source.indexOf("function queueKey("),source.indexOf("function randomQueueIndex("));
+  vm.createContext(scope); vm.runInContext(queueHelpers + body("setQueue") + "\n" + body("reorderQueueItem"),scope);
   return { scope,state,frames,resolve,reject };
 }
 test("dropping reorders the rendered queue before persistence resolves, without old-position frame",async()=>{

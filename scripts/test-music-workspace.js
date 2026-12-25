@@ -58,9 +58,9 @@ test("real browser: rule preview/save/account isolation, Replay, five languages 
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }); const errors = []; page.on("pageerror", e => errors.push(e.message));
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
-    await page.setContent('<button class="nav" data-view="replay"><span class="nav-text">Replay</span></button><section id="replayView"></section><section id="syncedPlaylistsSection"></section><audio id="audio"></audio>');
-    for (const file of ["styles.css", "musicWorkspace.css"]) await page.addStyleTag({ url: "/" + file });
-    for (const file of ["musicWorkspaceModel.js", "musicWorkspace.js", "audio-tools.generated.js", "automix.js"]) await page.addScriptTag({ url: "/" + file });
+    await page.setContent('<button class="nav" data-view="replay"><span class="nav-text">Replay</span></button><section id="replayView" class="workspace-replay"></section><section id="syncedPlaylistsSection"></section><audio id="audio"></audio>');
+    for (const file of ["styles.css", "musicWorkspace.css", "formSurfaces.css"]) await page.addStyleTag({ url: "/" + file });
+    for (const file of ["musicWorkspaceModel.js", "musicWorkspace.js", "audio-tools.generated.js", "automix.js", "automixDecks.js", "automixPlanner.js"]) await page.addScriptTag({ url: "/" + file });
     await page.evaluate(async song => {
       const old = await new Promise((resolve, reject) => { const r = indexedDB.open("auralane-workspace", 1); r.onupgradeneeded = () => r.result.createObjectStore("accounts"); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
       const legacy = AuralaneWorkspaceModel.blank(); AuralaneWorkspaceModel.credit(legacy, song, 5, Date.now(), false);
@@ -105,19 +105,35 @@ test("real browser: rule preview/save/account isolation, Replay, five languages 
       const audio = document.querySelector("audio"), context = new AudioContext(), gain = context.createGain();
       context.createMediaElementSource(audio).connect(gain); gain.connect(context.destination); await context.resume();
       window.testGain = gain; window.testContext = context;
+      // The main player mirrors the incoming deck silently until the final handoff.
+      const createGain = context.createGain.bind(context);
+      window.deckGains = [];
+      context.createGain = () => {
+        const node = createGain();
+        window.deckGains.push(node.gain);
+        return node;
+      };
       state.currentTrack = songs[0]; state.playing = true; state.settings = { language: "en", automixMode: "standard", crossfadeSeconds: 2 };
       window.mixOptions = { state, audio, graph: () => ({ context, gain, destination: context.destination }), save: () => {}, syncSettings: () => {}, blocked: () => false, next: () => songs[1], resolve: async () => ({ streamUrl: new URL("/audio.wav?next=1", location.href).href }),
         play: async track => { state.currentTrack = track; audio.src = "/audio.wav?next=1"; audio.load(); await new Promise(r => audio.addEventListener("loadedmetadata", r, { once: true })); await audio.play(); return true; }
-      }; window.mix = AuralaneAutomix.init(mixOptions);
+      };
+      const resolvePlayback = mixOptions.resolve;
+      mixOptions.resolve = async () => { await new Promise(resolve => { window.releaseMixResolve = resolve; }); return resolvePlayback(); };
+      window.mix = AuralaneAutomix.init(mixOptions);
       audio.src = "/audio.wav"; await audio.play(); audio.currentTime = 43.2;
     });
     await page.waitForTimeout(200); await page.evaluate(() => mix.tick());
+    await page.waitForFunction(() => mix.getState().preparing && window.releaseMixResolve);
+    assert.equal(await page.evaluate(() => { for(let i=0;i<100;i++)mix.queueChanged(); return mix.getState().preparing; }), true, "Unchanged queue notifications must preserve an in-flight preparation");
+    await page.evaluate(() => releaseMixResolve());
     await page.waitForFunction(() => mix.getState().prepared);
     await page.evaluate(() => { window.mixTick = setInterval(() => mix.tick(), 80); });
     await page.waitForFunction(() => mix.isTransitioning());
     await page.waitForFunction(() => state.currentTrack.id === songs[1].id && !document.querySelector("audio").paused);
-    await page.waitForTimeout(250);
-    const blend = await page.evaluate(() => testGain.gain.value); assert.ok(blend > 0 && blend < 1, `Real incoming gain: ${blend}`);
+    await page.waitForFunction(() => deckGains.length === 2 && deckGains[1].value > deckGains[0].value, null, {timeout:3000});
+    const [outgoing, incoming] = await page.evaluate(() => deckGains.map(gain => gain.value));
+    assert.ok(outgoing > 0 && incoming > outgoing && incoming < 1, `Deck gains: ${outgoing}, ${incoming}`);
+    assert.ok(Math.abs(outgoing + incoming - 1) < .01, "Faders must maintain the combined gain");
     await page.waitForFunction(() => !mix.isTransitioning());
     assert.equal(await page.evaluate(() => testGain.gain.value), 1);
     await page.evaluate(async () => {
@@ -128,7 +144,7 @@ test("real browser: rule preview/save/account isolation, Replay, five languages 
       window.mix = AuralaneAutomix.init(mixOptions); audio.src = "/click.wav"; await audio.play(); audio.currentTime = 38;
     });
     await page.waitForTimeout(200); await page.evaluate(() => { mix.tick(); window.mixTick = setInterval(() => mix.tick(), 80); });
-    await page.waitForFunction(() => mix.getState().prepared); assert.equal(await page.evaluate(() => mix.getState().kind), "smart");
+    await page.waitForFunction(() => mix.getState().prepared && !mix.getState().preparing); assert.equal(await page.evaluate(() => mix.getState().kind), "smart");
     await page.waitForFunction(() => mix.getState().transitioning && mix.getState().phaseError !== null);
     await page.waitForTimeout(150);
     const phaseError = await page.evaluate(() => mix.getState().phaseError); assert.ok(phaseError !== null && phaseError < .12, `Measured beat phase error: ${phaseError}`);

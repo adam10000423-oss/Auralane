@@ -53,6 +53,7 @@ const state = {
 const MINI_UI_FALLBACKS = {
   en: {},
   "zh-TW": {
+    "Mini player":"迷你播放器",
     "Open main window": "開啟主視窗", "Open current song in main window": "在主視窗開啟目前歌曲",
     "Playback progress": "播放進度", "Playback controls": "播放控制", "Adjust volume": "調整音量",
     Volume: "音量", Previous: "上一首", Play: "播放", Pause: "暫停", Next: "下一首",
@@ -62,6 +63,7 @@ const MINI_UI_FALLBACKS = {
     "Drag to move mini player": "拖曳以移動迷你播放器"
   },
   "zh-CN": {
+    "Mini player":"迷你播放器",
     "Open main window": "打开主窗口", "Open current song in main window": "在主窗口打开当前歌曲",
     "Playback progress": "播放进度", "Playback controls": "播放控制", "Adjust volume": "调整音量",
     Volume: "音量", Previous: "上一首", Play: "播放", Pause: "暂停", Next: "下一首",
@@ -71,6 +73,7 @@ const MINI_UI_FALLBACKS = {
     "Drag to move mini player": "拖动以移动迷你播放器"
   },
   ja: {
+    "Mini player":"ミニプレーヤー",
     "Open main window": "メインウィンドウを開く", "Open current song in main window": "現在の曲をメインウィンドウで開く",
     "Playback progress": "再生位置", "Playback controls": "再生コントロール", "Adjust volume": "音量を調整",
     Volume: "音量", Previous: "前へ", Play: "再生", Pause: "一時停止", Next: "次へ",
@@ -80,6 +83,7 @@ const MINI_UI_FALLBACKS = {
     "Drag to move mini player": "ドラッグしてミニプレーヤーを移動"
   },
   ko: {
+    "Mini player":"미니 플레이어",
     "Open main window": "메인 창 열기", "Open current song in main window": "현재 곡을 메인 창에서 열기",
     "Playback progress": "재생 진행률", "Playback controls": "재생 컨트롤", "Adjust volume": "볼륨 조절",
     Volume: "볼륨", Previous: "이전", Play: "재생", Pause: "일시중지", Next: "다음",
@@ -97,6 +101,8 @@ function miniText(source) {
 }
 
 function applyMiniLanguage() {
+  const language = state.payload?.language || "en";
+  document.documentElement.lang = {en:"en","zh-TW":"zh-Hant","zh-CN":"zh-Hans",ja:"ja",ko:"ko"}[language] || language;
   document.title = `${miniText("Mini player")} · Auralane`;
   const labels = [
     [els.artButton, "aria-label", "Open main window"],
@@ -112,8 +118,8 @@ function applyMiniLanguage() {
     [els.next, "aria-label", "Next"], [els.next, "title", "Next"],
     [els.like, "aria-label", state.payload?.track?.liked ? "Unlike" : "Like current song"],
     [els.like, "title", state.payload?.track?.liked ? "Unlike" : "Like current song"],
-    [els.pin, "title", state.alwaysOnTop ? "Keep on top" : "Cancel always on top"],
-    [els.pin, "aria-label", state.alwaysOnTop ? "Keep on top" : "Cancel always on top"],
+    [els.pin, "title", state.alwaysOnTop ? "Cancel always on top" : "Keep on top"],
+    [els.pin, "aria-label", state.alwaysOnTop ? "Cancel always on top" : "Keep on top"],
     [els.restore, "aria-label", "Open main window"], [els.restore, "title", "Open main window"],
     [els.close, "aria-label", "Close mini player"], [els.close, "title", "Close"]
   ];
@@ -170,17 +176,17 @@ function safeArtworkUrl(value) {
 function anchorTimeline(payload) {
   const rate = Math.max(0.25, Math.min(4, Number(payload?.playbackRate) || 1));
   const sentAt = Number(payload?.sentAt);
-  const transit = payload?.playing && Number.isFinite(sentAt)
+  state.timelinePlaying = Boolean(payload?.clockRunning ?? payload?.playing);
+  const transit = state.timelinePlaying && Number.isFinite(sentAt)
     ? Math.max(0, Math.min(0.5, (Date.now() - sentAt) / 1000)) * rate
     : 0;
   state.timelineAnchor = Math.max(0, Number(payload?.currentTime) || 0) + transit;
   state.timelineAnchorAt = performance.now();
-  state.timelinePlaying = Boolean(payload?.playing);
   state.playbackRate = rate;
 }
 
 function timelineNow() {
-  const elapsed = state.timelinePlaying ? ((performance.now() - state.timelineAnchorAt) / 1000) * state.playbackRate : 0;
+  const elapsed = state.timelinePlaying ? Math.min(2, (performance.now() - state.timelineAnchorAt) / 1000) * state.playbackRate : 0;
   const duration = Number(state.payload?.duration) || 0;
   return duration ? Math.min(duration, state.timelineAnchor + elapsed) : state.timelineAnchor + elapsed;
 }
@@ -199,7 +205,7 @@ function ensureTimelineAnimation() {
   const tick = () => {
     state.animationFrame = 0;
     if (!state.seeking) renderProgress();
-    if (state.timelinePlaying) state.animationFrame = requestAnimationFrame(tick);
+    if (state.timelinePlaying && performance.now() - state.timelineAnchorAt < 2000) state.animationFrame = requestAnimationFrame(tick);
   };
   state.animationFrame = requestAnimationFrame(tick);
 }
@@ -284,8 +290,10 @@ function showMainWindow() {
 }
 
 function setVolumePopover(open) {
+  const restore = !open && els.volumePopover.contains(document.activeElement);
   els.volumePopover.hidden = !open;
   els.volumeButton.setAttribute("aria-expanded", String(open));
+  if (restore) els.volumeButton.focus();
 }
 
 els.play.addEventListener("click", () => send("play-toggle"));
@@ -322,6 +330,7 @@ function endMiniDrag(event) {
 els.dragHandle.addEventListener("pointerup", endMiniDrag);
 els.dragHandle.addEventListener("pointercancel", endMiniDrag);
 els.dragHandle.addEventListener("lostpointercapture", endMiniDrag);
+window.addEventListener("blur", () => endMiniDrag());
 
 els.seek.addEventListener("input", () => {
   state.seeking = true;
@@ -370,6 +379,7 @@ function renderPinState() {
   const label = miniText(state.alwaysOnTop ? "Cancel always on top" : "Keep on top");
   els.pin.title = label;
   els.pin.setAttribute("aria-label", label);
+  els.pin.setAttribute("aria-pressed", String(state.alwaysOnTop));
 }
 
 els.restore.addEventListener("click", showMainWindow);
@@ -385,7 +395,7 @@ window.addEventListener("keydown", (event) => {
     setVolumePopover(false);
     return;
   }
-  if (event.code === "Space" && event.target?.tagName !== "INPUT") {
+  if (event.code === "Space" && !event.target?.closest?.("button,input,select,textarea,[contenteditable=true]")) {
     event.preventDefault();
     send("play-toggle");
   }

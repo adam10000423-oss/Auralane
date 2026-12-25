@@ -40,6 +40,7 @@
     retry: ["Retry playback", "重試播放", "重试播放", "再生を再試行", "재생 다시 시도"],
     notConfigured: ["The online service is not configured.", "尚未設定線上服務。", "尚未配置在线服务。", "サービスが未設定です。", "온라인 서비스가 설정되지 않았습니다."],
     failed: ["Could not connect. Please try again.", "無法連線，請稍後重試。", "无法连接，请稍后重试。", "接続できません。再試行してください。", "연결할 수 없습니다. 다시 시도하세요."],
+    STALE_STATE: ["The room changed while processing this action. Try again.", "操作期間房間狀態已更新，請重試。", "操作期间房间状态已更新，请重试。", "操作中にルームの状態が変わりました。再試行してください。", "작업 중 방 상태가 변경되었습니다. 다시 시도하세요."],
     ROOM_NOT_FOUND: ["Room not found.", "找不到房間。", "找不到房间。", "ルームが見つかりません。", "방을 찾을 수 없습니다."],
     ROOM_FULL: ["This room is full.", "房間已滿。", "房间已满。", "ルームが満員です。", "방이 가득 찼습니다."],
     RATE_LIMITED: ["Too many attempts. Try again later.", "操作過於頻繁，請稍後重試。", "操作过于频繁，请稍后重试。", "時間をおいて再試行してください。", "잠시 후 다시 시도하세요."],
@@ -97,6 +98,7 @@
     }
     const launcher = node("button", toolbar, "queue-tool online-room-launcher"); launcher.type = "button";
     const dialog = node("dialog", doc.body, "online-room-dialog");
+    dialog.setAttribute("aria-label", t("title"));
     const header = node("header", dialog, "online-room-head"); label(node("h2", header), "title");
     const settingsButton = node("button", header, "icon-button online-room-settings-button"); settingsButton.type = "button"; settingsButton.hidden = true;
     settingsButton.addEventListener("click", () => { permissionsOpen = !permissionsOpen; refreshLabels(); });
@@ -146,7 +148,8 @@
     const serverInput = node("input", serverLabel); serverInput.type = "url"; serverInput.required = true;
     const save = label(node("button", serverForm, "secondary"), "save"); save.type = "submit";
     serverForm.addEventListener("submit", e => { e.preventDefault(); void run(async () => update(await request("online.configure", { url: serverInput.value.trim() }))); });
-    launcher.addEventListener("click", () => { refreshLabels(); if (!dialog.open) dialog.showModal(); });
+    launcher.addEventListener("click", () => { refreshLabels(); dialog.setAttribute("aria-label", t("title")); if (!dialog.open) { dialog.showModal(); (remote.enabled ? close : displayName).focus(); } });
+    dialog.addEventListener("close", () => { if (launcher.isConnected) launcher.focus({preventScroll:true}); });
     function request(type, payload = {}) { return bridge.featureRequest({ type, payload }).then(result => {
       if (!result?.ok) throw Object.assign(Error(result?.error?.code || "failed"), { code: result?.error?.code }); return result.value;
     }); }
@@ -211,6 +214,7 @@
     }
     function update(value) {
       if (disposed || !value) return;
+      if (remote.enabled && value.enabled && remote.code === value.code && remote.memberId === value.memberId && value.state?.seq < remote.state?.seq) return;
       const wasGuest = remote.enabled && !remote.host;
       if (remote.enabled && value.enabled && value.host && value.state?.seq > (remote.state?.seq ?? -1) &&
           value.state?.actorId && value.state.actorId !== value.memberId) pendingRemote = true;
@@ -301,13 +305,16 @@
           await request("online.leave"); update(await request("online.status")); showError("UNSUPPORTED_PLAYBACK"); return;
         }
         const queue = options.getQueue(), signature = JSON.stringify(queue);
-        if (signature !== lastQueue) { const value=await request("online.publish", { tracks: queue });if(version!==generation)return;update(value); lastQueue = signature; }
+        let sequence=remote.state?.seq;
+        const guard=()=>remote.capabilities?.includes("sequence-guard")?{expectedSeq:sequence}:{};
+        if (signature !== lastQueue) { const value=await request("online.publish", { tracks: queue,...guard() });if(version!==generation||pendingRemote)return;update(value);lastQueue=signature;sequence=remote.state?.seq; }
+        if(pendingRemote||sequence!==remote.state?.seq)return;
         const index = queue.findIndex(t => t.id === (state.currentTrack?.videoId || state.currentTrack?.id));
         const playing = index >= 0 && (playingOverride ?? (!audio.paused && !audio.ended && audio.readyState >= 3));
         const key = `${index}:${playing}`;
         const seconds = index < 0 ? 0 : Math.min(queue[index].duration || 86400, getPosition());
         if (force || key !== lastPlayback || Math.abs(seconds - target()) > 1.25) {
-          const value=await request("online.playback", { index, playing, position: seconds });if(version!==generation)return;update(value); lastPlayback = key;
+          const value=await request("online.playback", { index, playing, position: seconds,...guard() });if(version!==generation)return;update(value); lastPlayback = key;
         }
       } catch (error) { if(version===generation&&remote.enabled&&!["CANCELLED","STALE_STATE"].includes(error.code))showError(strings[error.code] ? error.code : "failed"); }
       finally { syncBusy = false; if (pendingHostSync) { pendingHostSync = false; void syncHost(true); } }

@@ -56,3 +56,40 @@ test("workspace preferences survive a disk round-trip and remain account scoped"
   assert.equal(prefs.normalize().lyricsSearchProviders.musixmatch,true);
   assert.equal(prefs.normalize({material:"evil",lyricsSearchProviders:{unknown:false}}).material,"standard");
 });
+
+test("recommendation cooldown schedules its own retry without another queue render",()=>{
+  const scheduled=[];let requested=0;
+  const scope={state:{queue:[seed],queueDragFrom:null},Date:{now:()=>1000},canAppendSmartQueue:()=>true,currentQueueIndex:()=>0,appendSmartQueueFromTrack:()=>{requested++;},setTimeout:(callback,delay)=>{scheduled.push({callback,delay});return scheduled.length;}};
+  vm.createContext(scope);vm.runInContext("let smartQueueTimer=null,smartQueueRequest=null,smartQueueCooldown=31000;\n"+declaration("scheduleSmartQueue"),scope);
+  scope.scheduleSmartQueue();scope.scheduleSmartQueue();assert.equal(scheduled.length,1);assert.equal(scheduled[0].delay,30000);
+  scheduled[0].callback();assert.equal(requested,1);
+  scope.state.queue=Array.from({length:11},(_,index)=>({autoplay:index>0}));scope.scheduleSmartQueue();assert.equal(scheduled.length,1);
+});
+
+test("playlist page completion resumes recommendations after the autoload guard clears",async()=>{
+  const f=fixture();let resumed=0;
+  f.scope.state.queueSource.continuations=[{token:"page",endpoint:"browse"}];f.scope.state.queueAutoloadThreshold=5;
+  f.scope.window.metro.continue=async()=>({tracks:[{id:"bbbbbbbbbbb",title:"Original next page"}],continuations:[]});
+  f.scope.scheduleSmartQueue=()=>{assert.equal(f.scope.state.queueAutoloading,false);resumed++;};
+  vm.runInContext("async "+declaration("maybeAutoLoadMoreQueue"),f.scope);
+  await f.scope.maybeAutoLoadMoreQueue();assert.equal(resumed,1);assert.equal(f.scope.state.queue.length,2);assert.ok(f.scope.state.queue.every(track=>!track.autoplay));
+});
+
+test("an exhausted first radio page follows continuation instead of silently stopping",async()=>{
+  const f=fixture(),calls=[];
+  f.scope.window.metro.continue=async payload=>{calls.push(payload);return {tracks:[{id:"ccccccccccc",title:"Fresh recommendation",artist:"Other"}],continuations:[]};};
+  const pending=f.scope.appendSmartQueueFromTrack();f.finish({tracks:[seed],continuations:[{token:"page-two",endpoint:"next"}]});
+  assert.equal(await pending,true);assert.equal(calls.length,1);assert.equal(calls[0].token,"page-two");assert.equal(f.scope.state.queue[1].id,"ccccccccccc");assert.equal(f.scope.state.queue[1].autoplay,true);
+});
+
+test("exhausted radio can use another queued seed without adding that seed again",async()=>{
+  const f=fixture(),alternate={id:"bbbbbbbbbbb",title:"Second song",artist:"Artist 2"};f.scope.state.queue.push(alternate);
+  const calls=[];f.scope.window.metro.queue=async payload=>{calls.push(payload);return payload.videoId===seed.id?{tracks:[seed,alternate],continuations:[]}:{tracks:[alternate,{id:"ccccccccccc",title:"Fresh song",artist:"Third artist"}]};};
+  assert.equal(await f.scope.appendSmartQueueFromTrack(),true);assert.equal(calls.length,2);assert.equal(calls[1].videoId,alternate.id);assert.equal(f.scope.state.queue.length,3);
+});
+
+test("repeated continuation tokens are bounded and do not re-add existing songs",async()=>{
+  const f=fixture();let requests=0;f.scope.window.metro.continue=async()=>{requests++;return {tracks:[seed],continuations:[{token:"same"}]};};
+  const pending=f.scope.appendSmartQueueFromTrack();f.finish({tracks:[seed],continuations:[{token:"same"}]});
+  assert.equal(await pending,false);assert.equal(requests,1);assert.equal(f.scope.state.queue.length,1);
+});

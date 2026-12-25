@@ -5,3 +5,6 @@
 html.apt-reduced-motion #lyricsPane .lyric-line,
 html.apt-low-power #lyricsPane .lyric-line { transition:none; }
 @media(prefers-reduced-motion:reduce){#lyricsPane .lyric-line{transition:none;}}
+.lyrics-intro.active span { animation:none !important; }
+.lyrics-intro span { width:11px;height:11px;flex:0 0 11px; }
+.lyrics-intro { gap:5px; }

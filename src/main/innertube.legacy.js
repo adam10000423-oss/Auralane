@@ -482,6 +482,32 @@ function extractArtistWatchInfo(response) {
   return { radioEndpoint, shuffleEndpoint };
 }
 
+function mediaKind(renderer, endpoint, id = endpoint?.videoId || renderer.playlistItemData?.videoId) {
+  const links = [endpoint,renderer.navigationEndpoint?.watchEndpoint,
+    renderer.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint,
+    ...(renderer.flexColumns || []).flatMap(c => c.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [])
+      .map(run => run.navigationEndpoint?.watchEndpoint)];
+  for (const link of links) {
+    if (!link || (link.videoId && id && link.videoId !== id)) continue;
+    const musicVideoType = link.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType;
+    if (musicVideoType === "MUSIC_VIDEO_TYPE_ATV") return {musicVideoType,isVideo:false};
+    if (["MUSIC_VIDEO_TYPE_OMV","MUSIC_VIDEO_TYPE_UGC"].includes(musicVideoType)) return {musicVideoType,isVideo:true};
+    if (musicVideoType) return {};
+  }
+  const art = (renderer.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails ||
+    renderer.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails || renderer.thumbnail?.thumbnails)?.at(-1);
+  return art?.height > 0 && art.width > art.height * 1.2 ? {isVideo:true} : {};
+}
+
+function contentMetadata(renderer, endpoint) {
+  const badges = (renderer.badges || []).map(value => value.musicInlineBadgeRenderer || value.metadataBadgeRenderer || {});
+  const explicit = badges.some(badge => badge.icon?.iconType === "MUSIC_EXPLICIT_BADGE");
+  const clean = badges.some(badge => badge.icon?.iconType === "MUSIC_CLEAN_BADGE");
+  const ai = renderer.isAiGenerated === true || badges.some(badge => /^AI.generated$/i.test(badge.label || badge.accessibilityData?.accessibilityData?.label || ""));
+  return { ...models.releaseMetadata(renderer), ...(explicit || clean ? { explicit } : {}), ...(ai ? { isAI: true } : {}),
+    ...mediaKind(renderer,endpoint) };
+}
+
 function trackFromRenderer(renderer) {
   if (!renderer) return null;
 
@@ -529,6 +555,7 @@ function trackFromRenderer(renderer) {
     params: watchEndpoint?.params || null,
     index: Number.isFinite(Number(watchEndpoint?.index)) ? Number(watchEndpoint.index) : null,
     setVideoId: renderer.playlistItemData?.playlistSetVideoId || watchEndpoint?.playlistSetVideoId || null,
+    ...contentMetadata(renderer, watchEndpoint),
     ...libraryTokens
   };
 }
@@ -566,6 +593,7 @@ function trackFromTwoRowRenderer(renderer) {
     params: watchEndpoint?.params || null,
     index: Number.isFinite(Number(watchEndpoint?.index)) ? Number(watchEndpoint.index) : null,
     setVideoId: watchEndpoint?.playlistSetVideoId || null,
+    ...contentMetadata(renderer, watchEndpoint),
     ...libraryTokens
   };
 }
@@ -606,6 +634,7 @@ function trackFromMultiRowRenderer(renderer) {
     params: watchEndpoint?.params || null,
     index: Number.isFinite(Number(watchEndpoint?.index)) ? Number(watchEndpoint.index) : null,
     setVideoId: watchEndpoint?.playlistSetVideoId || null,
+    ...contentMetadata(renderer, watchEndpoint),
     ...libraryTokens
   };
 }
@@ -640,6 +669,7 @@ function trackFromPlaylistPanelRenderer(renderer) {
     index: Number.isFinite(Number(watchEndpoint?.index)) ? Number(watchEndpoint.index) : null,
     setVideoId: watchEndpoint?.playlistSetVideoId || renderer.playlistSetVideoId || null,
     selected: renderer.selected === true,
+    ...contentMetadata(renderer, watchEndpoint),
     ...libraryTokens
   };
 }
@@ -668,7 +698,10 @@ function playlistFromRenderer(renderer) {
   if (!browseId) return null;
   const title = textFromRuns(renderer.title?.runs) || "Untitled playlist";
   const subtitle = textFromRuns(renderer.subtitle?.runs) || "";
-  const thumbnails = renderer.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails || renderer.thumbnail?.thumbnails || [];
+  const art = renderer.thumbnailRenderer || renderer.thumbnail;
+  const thumbnails = art?.musicThumbnailRenderer?.thumbnail?.thumbnails ||
+    art?.croppedSquareThumbnailRenderer?.thumbnail?.thumbnails || art?.thumbnailViewModel?.image?.sources ||
+    art?.thumbnails || renderer.thumbnail?.thumbnails || [];
   const type = typeFromBrowseEndpoint(endpoint);
   return {
     kind: type,
@@ -941,11 +974,114 @@ function extractHomeChips(response) {
 
   const seen = new Set();
   return chips.filter((chip) => {
-    const key = `${chip.title}:${chip.params || ""}`;
+    const key = JSON.stringify([chip.browseId, chip.params, chip.title]);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
+}
+
+// Home is paged by the outer section list. Nested shelves can have their own,
+// unrelated continuation commands, which must not become the next home page.
+function homeFeedPage(response, browseId) {
+  const tabs = response.contents?.singleColumnBrowseResultsRenderer?.tabs ||
+    response.contents?.twoColumnBrowseResultsRenderer?.tabs || [];
+  const tab = tabs.find(t => t.tabRenderer?.selected) || tabs[0];
+  const root = response.continuationContents?.sectionListContinuation ||
+    tab?.tabRenderer?.content?.sectionListRenderer || response.contents?.sectionListRenderer ||
+    response.sectionListRenderer;
+  const actions = [...(response.onResponseReceivedActions || []), ...(response.onResponseReceivedEndpoints || [])];
+  const contents = root?.contents || actions.flatMap(action =>
+    (action.appendContinuationItemsAction || action.reloadContinuationItemsCommand)?.continuationItems || []);
+  const continuations = extractContinuations([
+    ...(root?.continuations || []), ...contents.filter(item => item?.continuationItemRenderer)
+  ]);
+  const sections = [], seen = new Set();
+  const text = v => textFromObject(v) || v?.content || '';
+  function add(node) {
+    const shelf = node.musicCarouselShelfRenderer || node.musicShelfRenderer ||
+      node.musicGridCarouselShelfViewModel || node.gridShelfViewModel ||
+      node.musicGridCarouselShelfView || node.gridShelfView || node.gridRenderer;
+    if (!shelf) return;
+    const head = shelf.header?.musicCarouselShelfBasicHeaderRenderer || shelf.header?.musicShelfHeaderRenderer ||
+      shelf.header?.gridShelfHeaderViewModel || shelf.header?.shelfHeaderViewModel || shelf.header || {};
+    const title = text(head.title) || text(head.headline) || text(shelf.title);
+    const more = headerBrowseEndpoint(head) || shelf.bottomEndpoint?.browseEndpoint ||
+      head.moreContentButton?.buttonViewModel?.onTap?.innertubeCommand?.browseEndpoint ||
+      shelf.title?.runs?.find(run => run.navigationEndpoint?.browseEndpoint)?.navigationEndpoint.browseEndpoint;
+    const tracks = [], items = [], order = [], keys = new Set();
+    for (const row of shelf.contents || shelf.items || []) {
+      const two = row.musicTwoRowItemRenderer;
+      const responsive = row.musicResponsiveListItemRenderer;
+      const lockup = row.lockupViewModel;
+      let item = playlistFromRenderer(two) || browseItemFromNavigationButton(row.musicNavigationButtonRenderer);
+      if (!item && responsive?.navigationEndpoint?.browseEndpoint) {
+        item = playlistFromRenderer({
+          navigationEndpoint:responsive.navigationEndpoint, thumbnailRenderer:responsive.thumbnail,
+          title:responsive.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text,
+          subtitle:responsive.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text
+        });
+      }
+      if (!item) item = trackFromRenderer(responsive) || trackFromTwoRowRenderer(two) ||
+        trackFromMultiRowRenderer(row.musicMultiRowListItemRenderer);
+      if (!item && lockup) {
+        const meta = lockup.metadata?.lockupMetadataViewModel;
+        const endpoint = lockup.rendererContext?.commandContext?.onTap?.innertubeCommand;
+        const image = lockup.contentImage;
+        const sources = image?.thumbnailViewModel?.image?.sources ||
+          image?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel?.image?.sources;
+        const label = text(meta?.title);
+        const videoId = endpoint?.watchEndpoint?.videoId ||
+          (lockup.contentType === "LOCKUP_CONTENT_TYPE_VIDEO" && lockup.contentId);
+        if (label && endpoint?.browseEndpoint) {
+          item = playlistFromRenderer({navigationEndpoint:endpoint,title:{runs:[{text:label}]},thumbnail:{thumbnails:sources}});
+        } else if (label && videoId) {
+          item = {id:videoId,videoId,title:label,thumbnail:firstThumbnail(sources),wide:true,isVideo:true};
+        }
+      }
+      if (!item) continue;
+      const key = item.browseId ? "b:" + item.browseId + ":" + (item.params || "") : "t:" + item.id;
+      if (keys.has(key)) continue;
+      keys.add(key);
+      if (item.browseId) {
+        order.push(-1 - items.length);
+        items.push(item);
+      } else {
+        const thumb = two?.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails?.at(-1);
+        const kind = two?.navigationEndpoint?.watchEndpoint?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType;
+        if (thumb?.width > thumb?.height * 1.4 || kind === "MUSIC_VIDEO_TYPE_OMV") item.wide = true;
+        order.push(tracks.length);
+        tracks.push(item);
+      }
+    }
+    const signature = JSON.stringify([title, ...keys]);
+    if (!order.length || seen.has(signature)) return;
+    seen.add(signature);
+    const layout = node.musicShelfRenderer || shelf.contents?.[0]?.musicResponsiveListItemRenderer ? "tracks" :
+      tracks.filter(t => t.wide).length > order.length / 2 ? "video" : "square";
+    sections.push({ title:title || "Recommended", subtitle:text(head.strapline) || text(head.subtitle),
+      browseId:more?.browseId, params:more?.params, type:more ? typeFromBrowseEndpoint(more) : "section",
+      tracks, items, layout, order });
+  }
+  if (contents.length) {
+    for (const node of contents) {
+      if (node.itemSectionRenderer) node.itemSectionRenderer.contents?.forEach(add);
+      else add(node);
+    }
+  } else if (!root) walk(response, add);
+  const page = models.normalizePageResult({
+    header: extractPageHeader(response, { browseId, type:"home", title:"Home" }),
+    chips: extractHomeChips(response), sections, continuations,
+    tracks: sections.length ? [] : extractTracks(response),
+    items: sections.length ? [] : extractBrowseItems(response),
+    playlists: sections.length ? [] : extractPlaylists(response)
+  }, { browseId, type:"home", title:"Home", endpoint:"browse" });
+  // Preserve mixed rows without serializing thumbnails and track metadata twice.
+  page.sections.forEach((section,i) => {
+    section.layout = sections[i].layout;
+    section.order = sections[i].order;
+  });
+  return page;
 }
 
 function extractHomeSections(response) {
@@ -1051,6 +1187,7 @@ function extractArtistHeader(response) {
     const subscribe = subscribeInfoFromRenderer(renderer);
     const monthlyListeners = textFromObject(renderer.monthlyListenerCount);
     header = {
+      ...models.releaseMetadata(renderer),
       title: textFromObject(renderer.title) || "Artist",
       subtitle: textFromObject(renderer.subtitle) || textFromObject(renderer.secondSubtitle) || monthlyListeners || "Artist",
       description: textFromObject(renderer.description),
@@ -1128,6 +1265,13 @@ function extractPlaylistId(response) {
   return playlistId || "";
 }
 
+function isPlaylistMemberShelf(shelf) {
+  return shelf && (shelf.targetId === "playlist-shelf" || (shelf.contents || []).some(item => {
+    const renderer = item.musicResponsiveListItemRenderer;
+    return renderer?.playlistItemData?.playlistSetVideoId || renderer?.navigationEndpoint?.watchEndpoint?.playlistSetVideoId;
+  }));
+}
+
 function extractPlaylistShelfTracks(response) {
   const tracks = [];
   const appendTracks = (contents) => {
@@ -1140,12 +1284,26 @@ function extractPlaylistShelfTracks(response) {
 
   walk(response, (node) => {
     appendTracks(node.musicPlaylistShelfRenderer?.contents);
+    if (isPlaylistMemberShelf(node.musicShelfRenderer)) appendTracks(node.musicShelfRenderer.contents);
+    appendTracks(node.musicPlaylistShelfContinuation?.contents);
     appendTracks(node.musicShelfContinuation?.contents);
     appendTracks(node.sectionListContinuation?.contents?.flatMap((content) => content.musicPlaylistShelfRenderer?.contents || []));
     appendTracks(node.appendContinuationItemsAction?.continuationItems);
   });
 
   return dedupeTracks(tracks);
+}
+
+function extractPlaylistContinuations(response) {
+  const continuations = [];
+  walk(response, node => {
+    for (const shelf of [node.musicPlaylistShelfRenderer, node.musicPlaylistShelfContinuation, node.musicShelfContinuation]) {
+      if (shelf) continuations.push(...extractContinuations(shelf));
+    }
+    if (isPlaylistMemberShelf(node.musicShelfRenderer)) continuations.push(...extractContinuations(node.musicShelfRenderer));
+    if (node.appendContinuationItemsAction) continuations.push(...extractContinuations(node.appendContinuationItemsAction));
+  });
+  return continuations.filter((entry, index) => continuations.findIndex(other => other.token === entry.token) === index);
 }
 
 function mergeContinuationResult(base, next) {
@@ -1302,6 +1460,21 @@ function chooseBackgroundVideoFormat(response) {
   return formats.sort((a,b) => Number(/^video\/mp4/.test(b.mimeType)) - Number(/^video\/mp4/.test(a.mimeType)) || Number(b.height || 0) - Number(a.height || 0) || Number(a.bitrate || 0) - Number(b.bitrate || 0))[0] || null;
 }
 
+function musicVideoFormats(response, options = {}) {
+  return [...(response?.streamingData?.adaptiveFormats || []), ...(response?.streamingData?.formats || [])]
+    .filter(format => format.url && /^video\/(mp4|webm)\b/.test(format.mimeType || "") && Number(format.height) > 0)
+    .filter(format => !(options.excludeVideoItags || []).map(Number).includes(Number(format.itag)))
+    .filter(format => !Array.isArray(options.videoMimeTypes) || options.videoMimeTypes.some(mime => String(format.mimeType).startsWith(mime)));
+}
+
+function chooseMusicVideoFormat(response, height = 720, options = {}) {
+  const requested=Number(height),cap=Number.isInteger(requested)&&requested>=144&&requested<=8640?requested:720;
+  const formats=musicVideoFormats(response,options);
+  const below = formats.filter(format => Number(format.height) <= cap);
+  return (below.length ? below : formats).sort((a, b) => (below.length ? b.height - a.height : a.height - b.height)
+    || Number(/^video\/mp4/.test(b.mimeType)) - Number(/^video\/mp4/.test(a.mimeType)) || Number(b.bitrate || 0) - Number(a.bitrate || 0))[0] || null;
+}
+
 function streamingSummary(response) {
   const formats = response?.streamingData?.adaptiveFormats || [];
   const audio = formats.filter((format) => String(format.mimeType || "").startsWith("audio/"));
@@ -1320,13 +1493,16 @@ class InnerTubeClient {
     this.visitorData = state.visitorData || "";
     this.dataSyncId = state.dataSyncId || "";
     this.locale = state.locale || systemYouTubeLocale();
+    this.homeVisitors = new Map();
     this.poTokenProvider = options.poTokenProvider || null;
   }
 
   setAuth(state) {
+    this.homeVisitors = new Map();
     this.cookie = state.cookie || "";
     this.visitorData = state.visitorData || "";
     this.dataSyncId = state.dataSyncId || "";
+    this.webClientVersion = typeof state.webClientVersion === "string" && /^[0-9.]{3,64}$/.test(state.webClientVersion) ? state.webClientVersion : "";
   }
 
   context(includeLogin = false, client = WEB_REMIX) {
@@ -1382,13 +1558,26 @@ class InnerTubeClient {
 
   async request(endpoint, body, options = {}) {
     const includeLogin = Boolean(options.login);
-    const client = options.client || WEB_REMIX;
+    const requestedClient = options.client || WEB_REMIX;
+    const client = this.webClientVersion && requestedClient.clientName === "WEB_REMIX"
+      ? { ...requestedClient, clientVersion: this.webClientVersion } : requestedClient;
     const url = endpoint.startsWith("http") ? endpoint : `${API_URL}/${endpoint}?prettyPrint=false`;
+    const context = this.context(includeLogin, client);
+    const headers = this.authHeaders(includeLogin, client);
+    if (options.language && /^[a-z]{2,3}(-[a-z]{2,4})?$/i.test(options.language)) {
+      context.client.hl = options.language;
+      headers["Accept-Language"] = options.language;
+    }
+    if (options.visitor && !context.client.visitorData) {
+      context.client.visitorData = options.visitor;
+      headers["X-Goog-Visitor-Id"] = options.visitor;
+    }
     const response = await fetch(url, {
       method: "POST",
-      headers: this.authHeaders(includeLogin, client),
+      signal: AbortSignal.timeout(endpoint === "player" ? 12000 : 20000),
+      headers,
       body: JSON.stringify({
-        context: this.context(includeLogin, client),
+        context,
         ...body
       })
     });
@@ -1461,18 +1650,21 @@ class InnerTubeClient {
     return packageResult(response, { browseId, params, type: typeFromBrowseId(browseId) });
   }
 
-  async home(params = null, browseId = "FEmusic_home") {
+  async home(params = null, browseId = "FEmusic_home", continuation = null, language = null) {
     const targetBrowseId = browseId || "FEmusic_home";
-    const response = await this.request("browse", { browseId: targetBrowseId, params: params || undefined }, { login: true });
-    return models.normalizePageResult({
-      header: extractPageHeader(response, { browseId: targetBrowseId, type: "home", title: "Home" }),
-      chips: extractHomeChips(response),
-      sections: extractHomeSections(response),
-      tracks: extractTracks(response),
-      items: extractBrowseItems(response),
-      playlists: extractPlaylists(response),
-      continuations: extractContinuations(response)
-    }, { browseId: targetBrowseId, type: "home", title: "Home", endpoint: "browse" });
+    const payload = continuation ? { continuation } : { browseId: targetBrowseId, params: params || undefined };
+    // Anonymous cursors belong to the visitor that received the first page.
+    // Keep the association out of the renderer and never change other views' sessions.
+    const visitors = this.homeVisitors;
+    const visitor = visitors.get(continuation);
+    const response = await this.request("browse",payload,{login:true,language,visitor});
+    const page = homeFeedPage(response,targetBrowseId);
+    const nextVisitor = response.responseContext?.visitorData || visitor;
+    if (!this.visitorData && nextVisitor && visitors === this.homeVisitors) {
+      for (const {token} of page.continuations) visitors.set(token,nextVisitor);
+      while (visitors.size > 24) visitors.delete(visitors.keys().next().value);
+    }
+    return page;
   }
 
   async explore() {
@@ -1500,18 +1692,19 @@ class InnerTubeClient {
     return models.normalizePageResult({header:{title:"Moods and genres",type:"browse",browseId:"FEmusic_moods_and_genres"},items:dedupeBrowseItems(groups.length?items:extractBrowseItems(response)),tracks:[],sections:[],continuations:[]});
   }
 
-  async browseContinuation(token, login = true) {
+  async browseContinuation(token, login = true, playlistOnly = false) {
     const response = await this.request("browse", { continuation: token }, { login });
     const result = packageResult(response, { type: "continuation" });
     const playlistTracks = extractPlaylistShelfTracks(response);
-    if (playlistTracks.length) result.tracks = playlistTracks;
+    if (playlistOnly || playlistTracks.length) result.tracks = playlistTracks;
+    if (playlistOnly) { result.sections = []; result.continuations = extractPlaylistContinuations(response); }
     return result;
   }
 
   async collectPlaylistTracks(browseId, login = true, maxPages = Number.POSITIVE_INFINITY, params = null) {
     let response = await this.request("browse", { browseId, params: params || undefined }, { login });
     let tracks = extractPlaylistShelfTracks(response);
-    let continuations = extractContinuations(response);
+    let continuations = extractPlaylistContinuations(response);
     const seenContinuations = new Set();
     let pageCount = 0;
 
@@ -1521,7 +1714,7 @@ class InnerTubeClient {
       seenContinuations.add(token);
       pageCount += 1;
 
-      const next = await this.browseContinuation(token, login);
+      const next = await this.browseContinuation(token, login, true);
       tracks = dedupeTracks([...tracks, ...(next.tracks || [])]);
       continuations = next.continuations || [];
       if (!(next.tracks || []).length) break;
@@ -1575,11 +1768,11 @@ class InnerTubeClient {
     const tracks = extractPlaylistShelfTracks(response);
     return models.normalizePageResult({
       header: extractPageHeader(response, { browseId: `VL${playlistId}`, type: "playlist" }),
-      tracks: tracks.length ? tracks : extractTracks(response),
+      tracks,
       items: extractBrowseItems(response),
       playlists: extractPlaylists(response),
-      sections: extractHomeSections(response),
-      continuations: extractContinuations(response)
+      sections: [],
+      continuations: extractPlaylistContinuations(response)
     }, { browseId: `VL${playlistId}`, type: "playlist", endpoint: "browse" });
   }
 
@@ -1612,6 +1805,36 @@ class InnerTubeClient {
     }, { browseId, params, type: "album", endpoint: "browse" });
   }
 
+  async musicVideoMetadata(videoId) {
+    if (!/^[\w-]{11}$/.test(videoId || "")) throw new Error("Invalid video ID");
+    const response = await this.request("music/get_queue", { videoIds: [videoId] }, { login: true });
+    return extractTracks(response).find(track => track.id === videoId) || null;
+  }
+
+  async albumVideoPage(browseId) {
+    if (!/^MPRE[\w-]{1,160}$/.test(browseId || "")) throw new Error("Invalid album ID");
+    const response = await this.request("browse", { browseId }, { login: true });
+    const root = response.contents?.twoColumnBrowseResultsRenderer;
+    const sections = root?.secondaryContents?.sectionListRenderer?.contents || [];
+    let albumArtists = [];
+    walk(response, node => { const header = node.musicResponsiveHeaderRenderer || node.musicDetailHeaderRenderer;
+      if (header && !albumArtists.length) albumArtists = artistLinksFromRuns([...(header.subtitle?.runs || []), ...(header.straplineTextOne?.runs || []), ...(header.straplineTextTwo?.runs || [])]); });
+    const tracks = [];
+    for (const section of sections) {
+      const shelf = section.musicShelfRenderer || section.musicPlaylistShelfRenderer;
+      for (const row of shelf?.contents || []) { const track = trackFromRenderer(row.musicResponsiveListItemRenderer); if (track) tracks.push(track.artists.length ? track : { ...track, artists: albumArtists, artist: artistLabel(albumArtists) }); }
+    }
+    const alternateAlbums = [];
+    walk(response, node => {
+      const carousel = node.musicCarouselShelfRenderer;
+      const title = textFromObject(carousel?.header?.musicCarouselShelfBasicHeaderRenderer?.title);
+      if (!/other versions|其他版本|其它版本|別のバージョン|다른 버전/i.test(title || "")) return;
+      for (const item of carousel.contents || []) { const endpoint = item.musicTwoRowItemRenderer?.navigationEndpoint?.browseEndpoint;
+        if (/^MPRE[\w-]{1,160}$/.test(endpoint?.browseId || "") && alternateAlbums.length < 2) alternateAlbums.push(endpoint.browseId); }
+    });
+    return { tracks: models.dedupeTracks(tracks), alternateAlbums: [...new Set(alternateAlbums)] };
+  }
+
   async playlistCollection(browseId, params = null) {
     const normalizedBrowseId = String(browseId || "").startsWith("VL") ? browseId : `VL${browseId}`;
     const collected = await this.collectPlaylistTracks(normalizedBrowseId, true, Number.POSITIVE_INFINITY, params);
@@ -1620,7 +1843,8 @@ class InnerTubeClient {
     const result = packageResult(response, { browseId: normalizedBrowseId, params, type: "playlist" });
     return models.normalizePageResult({
       ...result,
-      tracks: playlistTracks.length ? playlistTracks : result.tracks,
+      tracks: playlistTracks,
+      sections: [],
       continuations: collected.continuations,
       pagesLoaded: collected.pagesLoaded
     }, { browseId: normalizedBrowseId, params, type: "playlist", endpoint: "browse" });
@@ -1820,6 +2044,34 @@ class InnerTubeClient {
   }
 
   async collectLibrary(browseId, maxPages = 20) {
+    if (browseId !== "FEmusic_liked_videos") return this.collectLibraryPages(browseId,maxPages);
+    // Liked Music includes video uploads that the library Songs tab can omit.
+    // Use only playlist members, never the recommendations below the playlist.
+    const [music,library] = await Promise.allSettled([
+      this.collectPlaylistTracks("VLLM",true,Math.max(0,maxPages-1)),
+      this.collectLibraryPages(browseId,maxPages)
+    ]);
+    if (!music.value?.tracks?.length) {
+      if (library.status === "rejected") throw library.reason;
+      return library.value;
+    }
+    const page = library.value || {header:{type:"library",browseId},sections:[],continuations:[]};
+    const songs = new Map((page.tracks || []).map(t => [t.id,t]));
+    const tracks = music.value.tracks.map(track => {
+      const match = songs.get(track.id);
+      songs.delete(track.id);
+      if (!match) return track;
+      const combined = {...match,...track};
+      if (!track.artists?.length && match.artists?.length) Object.assign(combined,{artists:match.artists,artist:match.artist});
+      if (!track.musicVideoType && match.musicVideoType) combined.isVideo = match.isVideo;
+      return combined;
+    });
+    tracks.push(...songs.values());
+    return {...page,tracks,pagesLoaded:Math.max(page.pagesLoaded || 0,music.value.pagesLoaded),
+      complete:!music.value.continuations.length && page.complete !== false};
+  }
+
+  async collectLibraryPages(browseId, maxPages) {
     let result = await this.library(browseId);
     let pagesLoaded = 1;
     const seenContinuations = new Set();
@@ -1918,8 +2170,7 @@ class InnerTubeClient {
       ...(artists.playlists || []),
       ...landingItems.filter((item) => item.type === "artist")
     ]);
-    // FEmusic_liked_videos is the canonical source for liked songs. The library
-    // landing page can also contain recent/recommended tracks that are not liked.
+    // Do not merge the landing page's recent/recommended tracks into favorites.
     const songItems = dedupeTracks(songs.tracks || []);
     const recentItems = dedupeMixedItems([
       ...(recentActivity.tracks || []),
@@ -2013,6 +2264,8 @@ class InnerTubeClient {
 
         const format = options.videoOnly ? chooseBackgroundVideoFormat(response) : chooseAudioFormat(response, quality, options);
         if (!format) continue;
+        const videoFormat = options.musicVideo ? chooseMusicVideoFormat(response, options.videoQuality, options) : null;
+        if (options.musicVideo && !videoFormat) continue;
 
         const availableAudioFormats = (response?.streamingData?.adaptiveFormats || [])
           .filter((candidate) => String(candidate.mimeType || "").startsWith("audio/") && candidate.url)
@@ -2025,6 +2278,8 @@ class InnerTubeClient {
         const streamUrl = attempt.client.useWebPoTokens && poTokens?.streamingDataPoToken
           ? `${format.url}${format.url.includes("?") ? "&" : "?"}pot=${encodeURIComponent(poTokens.streamingDataPoToken)}`
           : format.url;
+        const videoStreamUrl = videoFormat ? (attempt.client.useWebPoTokens && poTokens?.streamingDataPoToken
+          ? `${videoFormat.url}${videoFormat.url.includes("?") ? "&" : "?"}pot=${encodeURIComponent(poTokens.streamingDataPoToken)}` : videoFormat.url) : null;
         return {
           mode: "direct",
           quality,
@@ -2036,6 +2291,10 @@ class InnerTubeClient {
               : {})
           },
           streamUrl,
+          ...(videoFormat ? { videoStreamUrl, videoMimeType: videoFormat.mimeType, videoHeight: Number(videoFormat.height),
+            availableVideoFormats:musicVideoFormats(response,options).map(f=>({height:Number(f.height),mimeType:f.mimeType,itag:Number(f.itag)})),
+            availableVideoQualities:[...new Set(musicVideoFormats(response,options).map(f=>Number(f.height)))].sort((a,b)=>a-b) } : {}),
+          ...(videoFormat ? { videoItag: videoFormat.itag } : {}),
           itag: format.itag,
           mimeType: format.mimeType,
           bitrate: format.bitrate,
@@ -2067,5 +2326,7 @@ class InnerTubeClient {
 
 module.exports = {
   InnerTubeClient,
+  mediaKind,
+  trackFromPlaylistPanelRenderer,
   parseCookieString
 };

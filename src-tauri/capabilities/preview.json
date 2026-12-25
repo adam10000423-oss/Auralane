@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "preview",
+  "description": "Only local preview windows may subscribe to Auralane events. No shell or arbitrary filesystem access.",
+  "windows": ["main", "mini", "lyrics"],
+  "permissions": ["allow-dispatch", "core:event:allow-listen", "core:event:allow-unlisten"]
+}

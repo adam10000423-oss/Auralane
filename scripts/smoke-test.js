@@ -123,7 +123,12 @@ assert.equal(mergedMacUpdate.files.length, 4, "Merged macOS update metadata must
 assert.equal(mergedMacUpdate.releaseDate, "2026-09-20T00:01:00.000Z", "Merged macOS metadata must keep the newest build date.");
 assert.match(appSource, /contextVersion !== state\.syncContextVersion/, "Sync worker must stop after an account context switch.");
 assert.match(appSource, /if \(!state\.auth\?\.signedIn\)/, "Guest UI must gate account-only synchronization.");
-assert.match(appSource, /state\.auth\?\.signedIn && state\.settings\.webFallback/, "Guest playback must never open the web fallback.");
+const fallbackFunction = appSource.match(/function webFallbackAllowed\(\) \{[\s\S]*?\n\}/)?.[0];
+assert.ok(fallbackFunction, "The web fallback policy must be explicit.");
+for (const [enabled, room, expected] of [[false, false, false], [true, false, true], [true, true, false]]) {
+  const context = { state: { auth: null, settings: { webFallback: enabled }, onlineTogether: { isActive: () => room } } };
+  assert.equal(vm.runInNewContext(`${fallbackFunction}; webFallbackAllowed()`, context), expected, "Guest web fallback must require opt-in and stay disabled in a synchronized room.");
+}
 assert.match(mainSource, /function registerOnlineAudioStream[\s\S]*?upstreamStreamUrl[\s\S]*?\/online-audio\//, "Direct YouTube audio must be exposed through the same-origin local proxy.");
 assert.match(mainSource, /async function proxyOnlineAudio[\s\S]*?request\.headers\.range[\s\S]*?Readable\.fromWeb/, "The online audio proxy must forward byte ranges and stream the upstream response.");
 assert.match(mainSource, /maximumEnd = start \+ \(1024 \* 1024\) - 1[\s\S]*?headers\.Range = `bytes=\$\{start\}-\$\{Math\.max\(start, end\)\}`/, "Open-ended media ranges must be converted to bounded chunks for stable Electron playback.");
@@ -334,22 +339,23 @@ assert.doesNotMatch(indexHtml, /class="brand"/, "The removed Auralane Music side
 assert.match(appSource, /trackRows\._items = visibleTracks;[\s\S]*?trackRows\._playbackItems = tracks;/, "Filtered collection rows must still play from the complete playlist context.");
 assert.match(indexHtml, /id="likedLayoutButton"/, "Liked Songs grid/list control must be in the top action row.");
 assert.match(appSource, /data-item-key=/, "Home collection cards need stable identities instead of index-only routing.");
-assert.match(appSource, /HOME_LISTENING_HISTORY_KEY = "auralane:homeListeningHistory"/, "Home listening history must survive account sign-out.");
-assert.match(appSource, /function loadHomeDiscoveryMemory\(\)[\s\S]*?localStorageValuesWithPrefix\(QUEUE_HISTORY_KEY/, "Home must migrate existing account-scoped listening history into device recommendations.");
-assert.match(appSource, /const deviceTracks = uniqueTracks\(\[[\s\S]*?state\.offlineCache\?\.tracks[\s\S]*?state\.localMusicData\?\.tracks/, "Guest Home must use downloaded and local songs when account data is unavailable.");
-assert.match(appSource, /RANDOMIZED_HOME_KEYS = new Set\(\[[\s\S]*?"listen-again"[\s\S]*?"forgotten-favorites"[\s\S]*?"speed-dial"[\s\S]*?"quick-access"/, "Only the four Metrolist-style local Home sections should be randomized at the top.");
+const homeFeedSource = read("src/renderer/homeFeed.js");
+assert.match(homeFeedSource, /storageKey = \(\) => "auralane:home-layout:v1:" \+ o\.accountStorageId\(\)/, "Home layout must be scoped to the active account.");
+assert.match(homeFeedSource, /recent\?\.tracks\.length \? recent\.tracks : tracksOf\(state\.queueHistory \|\| \[\]\)/, "The recent shelf must fall back to the active workspace history.");
+assert.match(appSource, /async function renderOfflineHome[\s\S]*?offlinePlayableTracks\(state\.offlineCache\.tracks \|\| \[\]\)[\s\S]*?offlinePlayableTracks\(state\.queueHistory \|\| \[\]\)/, "Offline Home must keep downloaded tracks and playable recents.");
+assert.match(homeFeedSource, /function orderOf\(entries, layout\)[\s\S]*?layout\.order\.map[\s\S]*?positions\.get\(a\.key\)[\s\S]*?positions\.get\(b\.key\)/, "Home must honor the listener's saved order.");
 assert.match(appSource, /requestId !== state\.collectionRequestId/, "Stale collection responses must not replace the active collection.");
 assert.match(appSource, /likedRowsHtml\(visibleTracks, \{ selectable: false, detailLabel: label \}\)/, "Collection track lists must use the Liked Songs row presentation.");
 assert.match(appSource, /async function persistAutomaticLyricsSelection/, "Automatically selected lyrics need a durable persistence path.");
-assert.match(appSource, /saveLocalLyricsForTrack\(track, rawLyrics/, "Automatic lyrics must save the complete selected result locally.");
-assert.match(appSource, /await cacheHighQualityLyrics\(track, result, \{ force: true \}\)/, "Automatic lyrics must finish writing the durable disk cache.");
+assert.match(appSource, /await storage\.save\(result\.lyricsOwner,\s*key,\s*\{\.\.\.result,[\s\S]*?saveLocalLyricsForTrack\(track,\s*rawLyrics,\s*result\)/, "Store the complete selection by owner with a local fallback.");
+assert.match(appSource, /lyricsContextIsCurrent\(track\) && result\.lyricsOwner === accountStorageId\(\)[\s\S]*?await cacheHighQualityLyrics\(track, result, \{\s*force:\s*true\s*\}\)/, "Only write the matching account and recording's durable cache.");
 assert.match(appSource, /const remembered = selectedLyricsMemoryForTrack\(track\);[\s\S]*?incomingFingerprint !== rememberedFingerprint\) return;/, "Background cache refreshes must not overwrite a listener's saved lyric version.");
 assert.match(appSource, /const selectedCandidate = state\.lyricsSearchCandidates\[0\][\s\S]*?persistAutomaticLyricsSelection\(searchTrack, selectedCandidate\)/, "Automatic lyrics must use and save the first visible result.");
 assert.match(appSource, /function preferredLyricsCandidateIndex\(\)[\s\S]*?return state\.lyricsSearchCandidates\.length \? 0 : -1;/, "The first visible lyrics result must be the sole preferred candidate.");
 assert.match(appSource, /function switchLyricsVersionByDirection[\s\S]*?applyLyricsVersionSelection\(versions\[nextIndex\]/, "Arrow-key lyrics source navigation must use the shared save path.");
 assert.match(appSource, /event\.key === "ArrowUp" \|\| event\.key === "ArrowDown"[\s\S]*?switchLyricsVersionByDirection/, "Lyrics views must support ArrowUp and ArrowDown source switching.");
-assert.match(appSource, /const cached = await window\.metro\.cachedLyrics\(track\.id \|\| track\.videoId\)[\s\S]*?durableCandidate = \{ \.\.\.cached\.result, rawLyrics, cached: true \}/, "Main playback must restore a durable disk-cached lyric before searching providers.");
-assert.match(appSource, /saveLocalLyricsForTrack\(track, rawLyrics,[\s\S]*?saveLyricsMemoryForTrack\(track, durableCandidate, rawLyrics\)[\s\S]*?assertLyricsSelectionPersisted/, "A durable lyrics-cache hit must repair both account-scoped saved copies.");
+assert.match(appSource, /const cached = await window\.metro\.cachedLyrics\(localLyricsKey\(track\)\)[\s\S]*?if\(!lyricsContextIsCurrent\(track\) \|\| loadSelection !== state\.lyricsSelectionRevision\)return;[\s\S]*?durableCandidate = \{ \.\.\.cached\.result, rawLyrics, cached: true \}/, "Reject stale recordings and late restores after a manual selection.");
+assert.match(appSource, /cached\.result\.lyricsOwner === accountStorageId\(\)[\s\S]*?usableVideoCache\(cached\.result, track\)[\s\S]*?cachedLyricsMatchTrackIdentity\(cached\.result, track\)/, "Restored lyrics must match the owner, video timeline and track.");
 assert.match(appSource, /const persistedCandidate = savedCandidate \|\| localCandidate \|\| durableCandidate/, "Previously saved automatic lyrics must load before another network search.");
 assert.match(appSource, /getByteTimeDomainData\(visualizerTimeData\)/, "Vinyl contour must use the real time-domain waveform instead of wrapping FFT bins into a blob.");
 assert.match(appSource, /if \(visualizerIdleReset\) return;[\s\S]*?visualizerIdleReset = true;/, "A paused visualizer must not rewrite fullscreen styles on every animation frame.");
@@ -382,7 +388,7 @@ assert.match(lyricsSource, /dedupeLyricsCandidates\(candidates\)[\s\S]*?candidat
 assert.match(lyricsSource, /async function findNeteaseCandidateBySourceId[\s\S]*?queryNeteaseLyrics\(numericId/, "Legacy NetEase selections need a direct source-id restore path.");
 assert.match(appSource, /async function restoreLegacyLyricsSelection[\s\S]*?sourceId: memory\.sourceId[\s\S]*?persistAutomaticLyricsSelection/, "Metadata-only lyrics selections must be restored and fully persisted before broad search.");
 assert.match(appSource, /const waitingText = restoringLegacySelection \? "Restoring saved lyrics\.\.\."/, "Saved-source restoration must not misleadingly remain labelled as a broad lyrics search.");
-assert.match(appSource, /const prefetchedCandidate = !forceReload && !persistedCandidate[\s\S]*?lyricsPrefetchCache\.get\(prefetchKey\)/, "Main lyrics loading must consume an available next-track prefetch.");
+assert.match(appSource, /const prefetchedCandidate = track\.lyricsMediaType !== "video" && !forceReload && !persistedCandidate[\s\S]*?lyricsPrefetchCache\.get\(prefetchKey\)/, "Only consume a song prefetch when there is no saved selection and no forced refresh.");
 assert.match(appSource, /immediateSavedResult \|\| immediatePrefetchedResult[\s\S]*?renderLyrics\(immediateResult\)/, "A prefetched lyric must render immediately instead of showing Searching lyrics.");
 assert.match(appSource, /persistAutomaticLyricsSelection\(track, prefetchedCandidate\)[\s\S]*?lyricsPrefetchCache\.delete\(prefetchKey\)/, "A consumed prefetch must be persisted once, then removed from memory.");
 assert.match(appSource, /sourceId: candidate\.sourceId \|\| ""/, "Prefetched lyrics must retain their exact provider source id.");

@@ -165,9 +165,9 @@ const PROVIDER_LABELS = {
 
 const TITLE_CLEANUP_PATTERNS = [
   /\s*[（(\[]\s*(?:合作演出|合作演唱|合唱|客串|feat(?:uring)?\.?|ft\.?)\s*[:：]?\s*[^）)\]]*[）)\]]/gi,
-  /\s*\(.*?(official|video|audio|lyrics|lyric|visualizer|hd|hq|4k|remaster|remix|live|acoustic|version|edit|extended|radio|clean|explicit).*?\)/gi,
-  /\s*\[.*?(official|video|audio|lyrics|lyric|visualizer|hd|hq|4k|remaster|remix|live|acoustic|version|edit|extended|radio|clean|explicit).*?\]/gi,
-  /\s*\|.*$/g,
+  /\s*\(\s*(?:official\s*)?(?:(?:music\s*)?video|audio|lyrics?|lyric video|visualizer|hd|hq|4k)(?:\s+(?:video|audio|hd|hq|4k))*\s*\)/gi,
+  /\s*\[\s*(?:official\s*)?(?:(?:music\s*)?video|audio|lyrics?|lyric video|visualizer|hd|hq|4k)(?:\s+(?:video|audio|hd|hq|4k))*\s*\]/gi,
+  /\s*\|\s*(?:official|music video|audio|lyrics?|visualizer)\b.*$/gi,
   /\s+-\s+(official|video|audio|lyrics|lyric|visualizer).*$/gi,
   /\s*\(feat\..*?\)/gi,
   /\s*\(ft\..*?\)/gi,
@@ -391,7 +391,7 @@ function candidateValues(values) {
 function lyricsSearchContext(track, overrides = {}) {
   const rawTitle = String(overrides.title ?? track?.title ?? "").trim();
   const cleanedTitle = cleanTitle(rawTitle);
-  const title = cleanedTitle || rawTitle;
+  const title = track?.lyricsMediaType === "video" ? rawTitle : cleanedTitle || rawTitle;
   const primaryArtist = cleanArtist(overrides.artist ?? "") || artistFromTrack(track);
   const duration = secondsFromTrack(track);
   const album = String(overrides.album ?? track?.album?.title ?? track?.album ?? "").trim();
@@ -1651,12 +1651,7 @@ function lyricsTextFromLines(lines = []) {
 }
 
 function isCreditLine(text) {
-  const value = String(text || "").trim().toLowerCase();
-  return !value ||
-    value.startsWith("synced by") ||
-    value.startsWith("lyrics by") ||
-    value.startsWith("music by") ||
-    value.startsWith("arranged by");
+  return !String(text || "").trim() || lyricText.isCredit(text);
 }
 
 function expandParentheticalBackgroundLines(sourceLines = []) {
@@ -1807,7 +1802,7 @@ function parseLyrics(text) {
           isBackground: true
         };
         lines.push(lastLine);
-      }
+      } else lastLine = null;
       continue;
     }
     if (/^<[^>]+>$/.test(trimmed)) {
@@ -1832,7 +1827,7 @@ function parseLyrics(text) {
       .trim();
     const inlineWords = parseInlineWords(lyricText);
     lyricText = lyricText.replace(inlineWordTimestamp, "$4").trim();
-    if (isCreditLine(lyricText)) continue;
+    if (isCreditLine(lyricText)) { lastLine = null; continue; }
 
     if (!matches.length) {
       lastLine = { time: null, text: lyricText, agent, isBackground, ...(inlineWords.length ? { words: inlineWords } : {}) };
@@ -1889,7 +1884,7 @@ function makeLyricsCandidate({
   rawLyrics,
   score = 0
 }) {
-  const lines = parseLyrics(rawLyrics);
+  const lines = lyricText.lines(parseLyrics(rawLyrics), context);
   if (!lines.length) return null;
   return {
     found: true,
@@ -1902,6 +1897,7 @@ function makeLyricsCandidate({
     artist: artist || context.artist,
     album: album || context.album || "",
     duration: duration || context.duration || null,
+    sourceDuration: duration || null,
     trackDuration: context.duration || duration || null,
     synced: Boolean(synced),
     score,
@@ -2013,7 +2009,7 @@ function lyricsCompleteness(candidate = {}) {
   const lines = Array.isArray(candidate.lines) && candidate.lines.length
     ? candidate.lines
     : parseLyrics(candidate.rawLyrics || candidate.syncedLyrics || candidate.plainLyrics || "");
-  const meaningful = lines.filter((line) => String(line?.text || "").trim());
+  const meaningful = lines.filter((line) => String(line?.text || "").trim() && !isCreditLine(line.text));
   const timedValues = meaningful.flatMap((line) => [
     ...(line?.time == null ? [] : [Number(line.time)]),
     ...(line?.words || []).flatMap((word) => word?.start == null ? [] : [Number(word.start)])
@@ -2042,6 +2038,7 @@ function lyricsCoverageScore(candidate = {}) {
 }
 
 function lyricsLikelyIncomplete(candidate = {}) {
+  if(candidate.incomplete===true||candidate.isPartial===true||candidate.truncated===true)return true;
   const completeness = lyricsCompleteness(candidate);
   const duration = Number(candidate.trackDuration || candidate.duration || 0);
   if (duration < 60 || completeness.firstTime == null || completeness.lastTime == null) return false;
@@ -2196,7 +2193,6 @@ async function findLyricsCandidatesFromLyricsOvh(context, options = {}) {
         title,
         artist,
         album: context.album,
-        duration: context.duration,
         synced: false,
         rawLyrics,
         score: 1 + similarity(title, context.title) * 1.2 + artistScore * 1.5
@@ -2360,7 +2356,6 @@ async function findNeteaseCandidateBySourceId(context, sourceId, options = {}) {
     title: context.title,
     artist: context.artist,
     album: context.album,
-    duration: context.duration,
     synced: Boolean(wordSynced || /^\[\d{1,2}:\d{2}/m.test(lineSynced)),
     rawLyrics,
     score: Number.MAX_SAFE_INTEGER
@@ -2374,13 +2369,15 @@ async function findExtraLyricsCandidates(context, provider, options = {}) {
       ...context,
       durationSeconds: provider === "genius" ? undefined : context.duration,
       duration: provider === "genius" ? undefined : context.duration
-    }, { timeoutMs: 10000, signal: options.signal, allowUnverifiedMetadata: ["unison", "betterlyrics-portato"].includes(provider) });
+    }, { timeoutMs: 10000, signal: options.signal, mvRound:options.mvRound, allowUnverifiedMetadata: ["unison", "betterlyrics-portato", "lyprio"].includes(provider) });
     const rawLyrics = providerPayloadToLrc(result.rawLyrics);
     const candidate = makeLyricsCandidate({ context, providerKey: provider, sourceId: result.sourceId,
       title: result.metadata.title || context.title, artist: result.metadata.artist || context.artist,
       album: context.album, duration: result.metadata.duration, rawLyrics,
       synced: result.metadata.synced, score: result.metadata.durationVerified ? 5 : 2 });
-    return candidate ? [{ ...candidate, recordingMatch: result.metadata.match, unverifiedIdentity: result.metadata.match === "query", durationVerified: result.metadata.durationVerified }] : [];
+    return candidate ? [{ ...candidate, linkedVideoId:result.metadata.linkedVideoId, recordingIsrc:result.metadata.isrc,
+      recordingMatch:result.metadata.match, unverifiedIdentity:result.metadata.match === "query",
+      durationVerified:result.metadata.durationVerified }] : [];
   } catch (error) {
     if (error.code === "NOT_FOUND" || error.code === "NO_MATCH") return [];
     throw error;
@@ -2398,7 +2395,6 @@ async function findLyricsCandidatesFromBetterLyrics(context, limit = 4, options 
     title: context.title,
     artist: context.artist,
     album: context.album,
-    duration: context.duration,
     synced: true,
     rawLyrics,
     score: 4
@@ -2417,7 +2413,6 @@ async function findLyricsCandidatesFromLyricsPlus(context, limit = 4, options = 
     title: context.title,
     artist: context.artist,
     album: context.album,
-    duration: context.duration,
     synced: true,
     rawLyrics: result.lrc,
     score: 3.8
@@ -2444,7 +2439,7 @@ async function findLyricsCandidatesFromPaxsenix(context, limit = 6, options = {}
       title: item.trackName || context.title,
       artist: item.artistName || context.artist,
       album: item.albumName || context.album,
-      duration: item.duration || context.duration,
+      duration: item.duration,
       synced: /^\[\d{1,2}:\d{2}/m.test(rawLyrics) || /<[^>]+:\d/.test(rawLyrics),
       rawLyrics,
       score
@@ -2669,6 +2664,21 @@ function lyricsFromTranscriptResponse(response, track = {}) {
     rawLyrics: lyricsTextFromLines(lines),
     lines
   };
+}
+
+function lyricsFromMusicResponse(response, track = {}) {
+  const lines=[];
+  walk(response,node=>{
+    for(const cue of Array.isArray(node.timedLyricsData)?node.timedLyricsData:[]){
+      const text=String(cue.lyricLine||"").trim(),start=Number(cue.cueRange?.startTimeMilliseconds),end=Number(cue.cueRange?.endTimeMilliseconds);
+      if(!text||isCreditLine(text)||!Number.isFinite(start)||start<0)continue;
+      lines.push({text,time:start/1000,...(Number.isFinite(end)&&end>=start?{end:end/1000}:{})});
+    }
+  });
+  const plain=lyricsFromTranscriptResponse(lines.length?null:response,track);
+  const unique=[...new Map(lines.map(line=>[`${line.time}:${line.text}`,line])).values()].sort((a,b)=>a.time-b.time);
+  return {...plain,provider:"YouTube Music",providerKey:"youtube-music",attemptedProviders:["YouTube Music"],
+    ...(unique.length?{found:true,synced:true,lines:unique,rawLyrics:lyricsTextFromLines(unique)}:{})};
 }
 
 async function translateText(text, targetLanguage, sourceLanguage, timeoutMs = TRANSLATION_FETCH_TIMEOUT_MS) {
@@ -3074,6 +3084,7 @@ async function searchLyricsCandidates(track, options = {}) {
     ? options.providers.map(String)
     : ONLINE_LYRIC_PROVIDERS.slice();
   const providerSearchOptions = {
+    mvRound: options.mvRound,
     noTimeout: options.noTimeout === true
   };
   const attemptedProviders = [];
@@ -3198,6 +3209,7 @@ module.exports = {
   findLyrics,
   searchLyricsCandidates,
   lyricsFromTranscriptResponse,
+  lyricsFromMusicResponse,
   lyricsTextFromLines,
   parseLyrics,
   ttmlToLrc,

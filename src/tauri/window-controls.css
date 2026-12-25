@@ -1,0 +1,30 @@
+.tauri-window-controls {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: flex;
+  height: 100%;
+  -webkit-app-region: no-drag;
+}
+.tauri-window-controls button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  min-width: 46px;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: inherit;
+  background: transparent;
+  font-family: "Segoe UI", sans-serif;
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0;
+}
+.tauri-window-controls button svg.player-icon { width: 14px; height: 14px; stroke-width: 1.7; }
+.tauri-window-controls button:hover { background: rgb(128 128 128 / 20%); }
+.tauri-window-controls button:last-child:hover { color: white; background: #c42b1c; }
+.tauri-window-controls button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }

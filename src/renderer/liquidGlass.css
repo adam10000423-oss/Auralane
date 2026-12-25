@@ -1,0 +1,15 @@
+html[data-color-scheme] body[data-material=glass]:not([data-reduce-transparency=true]):not(.lyrics-maximized) .liquid-lens {
+  backdrop-filter:var(--liquid-refraction) saturate(1.14) !important;
+  -webkit-backdrop-filter:var(--liquid-refraction) saturate(1.14) !important;
+  background:color-mix(in srgb,var(--surface) calc(var(--glass-surface-fill,65%) * .62),transparent) !important;
+  border-color:color-mix(in srgb,var(--ink) 17%,transparent);
+  box-shadow:inset 0 1px 0 #ffffff66,inset 1px 0 0 #ffffff22,inset 0 -1px 0 #ffffff18,0 8px 28px #00000014;
+}
+html[data-color-scheme=light] body[data-material=glass] .liquid-lens {
+  box-shadow:inset 0 1px 0 #ffffffee,inset 1px 0 0 #ffffff88,inset 0 -1px 0 #00000010,0 8px 28px #00000012;
+}
+html.apt-low-power body[data-material=glass] .liquid-lens,
+html[data-color-scheme] body[data-material=glass][data-reduce-transparency=true] .liquid-lens {
+  backdrop-filter:none !important;-webkit-backdrop-filter:none !important;
+}
+@media(prefers-reduced-transparency:reduce){html[data-color-scheme] body[data-material=glass] .liquid-lens{backdrop-filter:none !important;background:var(--surface) !important;}}

@@ -1,0 +1,7 @@
+{
+  "identifier": "spotify-capture",
+  "description": "Only the official Spotify player in its isolated login window can submit a session for native validation. No filesystem, shell or general Auralane IPC.",
+  "windows": ["spotify-auth", "spotify-oauth-*"],
+  "remote": { "urls": ["https://open.spotify.com/*"] },
+  "permissions": ["allow-spotify-capture", "allow-spotify-session"]
+}

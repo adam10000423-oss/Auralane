@@ -4,6 +4,7 @@
   background: #202124; color: #f4f4f5; box-shadow: 0 22px 70px #0006;
 }
 .lyrics-card-dialog::backdrop { background: #0008; }
+html[data-color-scheme] body[data-material="glass"]:not([data-reduce-transparency="true"]):not(.lyrics-maximized) .lyrics-card-dialog.liquid-lens { background: color-mix(in srgb,var(--surface) max(96%,var(--glass-surface-fill,65%)),transparent) !important; }
 .lyrics-card-dialog * { box-sizing: border-box; }
 .lyrics-card-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .lyrics-card-header h2 { margin: 0; font-size: 22px; }
@@ -29,12 +30,13 @@
 .lyrics-card-preview { display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 330px; padding: 16px; background: #0002; border-radius: 8px; }
 .lyrics-card-preview canvas { display: block; width: auto; height: auto; max-width: 100%; max-height: min(53dvh, 540px); object-fit: contain; border-radius: 4px; }
 .lyrics-card-status { min-height: 22px; font-size: 14px; margin: 14px 0 8px; }
-.lyrics-card-footer { display: flex; justify-content: flex-end; gap: 10px; }
-.lyrics-card-footer button.primary { background: rgb(var(--theme-color)); color: var(--theme-on-color, #fff); }
+.lyrics-card-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.lyrics-card-footer select { max-width: 112px; min-height: 40px; padding: 6px 10px; border: 1px solid #8886; border-radius: 6px; font: inherit; color: inherit; background: transparent; }
+.lyrics-card-footer button.primary { background: rgb(var(--theme-color)); color: var(--on-accent, #fff); }
 html[data-color-scheme="light"] .lyrics-card-dialog, body.light-theme .lyrics-card-dialog, html[data-theme-mode="light"] .lyrics-card-dialog { background: #fafafd; color: #202124; border-color: #1d233326; }
 html[data-color-scheme="light"] .lyrics-card-dialog button { border-color: #1d233326; background: #1d233308; }
 html[data-color-scheme="light"] .lyrics-card-dialog button[aria-pressed="true"] { border-color: rgb(var(--theme-color)); background: rgba(var(--theme-color), .16); }
-html[data-color-scheme="light"] .lyrics-card-dialog .lyrics-card-footer button.primary { background: rgb(var(--theme-color)); color: var(--theme-on-color, #fff); }
+html[data-color-scheme="light"] .lyrics-card-dialog .lyrics-card-footer button.primary { background: rgb(var(--theme-color)); color: var(--on-accent, #fff); }
 @media (max-width: 720px) {
   .lyrics-card-dialog { padding: 16px; }
   .lyrics-card-body { grid-template-columns: 1fr; gap: 16px; }

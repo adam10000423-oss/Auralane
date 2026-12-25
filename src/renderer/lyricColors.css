@@ -20,6 +20,10 @@ html[data-lyric-colors=custom] :is(.lyrics-list,.focus-lyrics-list) .lyric-graph
 html[data-lyric-colors=custom] :is(.lyrics-list,.focus-lyrics-list) :is(.lyric-word.passed .lyric-grapheme,.lyric-grapheme.passed,.lyric-sung .lyric-grapheme) { background-image:none !important;color:var(--lyric-custom-passed,var(--accent)) !important;-webkit-text-fill-color:var(--lyric-custom-passed,var(--accent)) !important; }
 html[data-lyric-colors=custom] :is(.lyrics-list,.focus-lyrics-list) .lyric-translation { color:var(--lyric-custom-translation,var(--muted)) !important; }
 html[data-lyric-colors=custom] .current-line { color:var(--lyric-custom-upcoming,#b4b8c0) !important; }
+html[data-lyric-colors=custom] body.lyrics-untimed #currentLine.plain {
+  color:var(--lyric-custom-passed) !important;
+  -webkit-text-fill-color:currentColor !important;
+}
 html[data-lyric-colors=custom] .current-line.plain,
 html[data-lyric-colors=custom] .karaoke-word.current .karaoke-word-fill { color:var(--lyric-custom-active,#86b8e5) !important; }
 html[data-lyric-colors=custom] .karaoke-word-fill { color:var(--lyric-custom-passed,#86b8e5) !important; }

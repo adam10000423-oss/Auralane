@@ -5,13 +5,20 @@ function declaration(name){const start=source.search(new RegExp(`(?:async )?func
 test('Windows device aliases do not duplicate the same physical headset',()=>{
   const scope={state:{audioOutputDevices:[]}};vm.createContext(scope);for(const name of ['normalizeAudioOutputDeviceId','normalizedAudioOutputDevices'])vm.runInContext(declaration(name),scope);
   const list=scope.normalizedAudioOutputDevices([{deviceId:'default',groupId:'headset',label:'Default - Headset'},{deviceId:'communications',groupId:'headset',label:'Communications - Headset'},{deviceId:'real',groupId:'headset',label:'Headset'},{deviceId:'speaker',groupId:'speaker',label:'Speakers'}]);
-  assert.deepEqual(Array.from(list,d=>d.deviceId),['default','real','speaker']);assert.equal(list[0].label,'');
+  assert.deepEqual(Array.from(list,d=>d.deviceId),['default','real','speaker']);assert.equal(list[0].label,'Default - Headset');
 });
 test('WebAudio routes through its context; failure never saves a false selected device',async()=>{
-  const calls=[],scope={state:{settings:{},audioOutputDeviceId:'default'},els:{audio:{setSinkId:()=>{throw new Error('MediaElementSource cannot switch');}}},normalizeAudioOutputDeviceId:x=>x,audioOutputSwitchSupported:()=>true,safeAudioContext:()=>({setSinkId:async id=>calls.push(id)}),saveAppearanceSettings:()=>{},renderAudioOutputControl:()=>{},syncMiniPlayerSoon:()=>{},toast:()=>{},currentAudioOutputLabel:x=>x};
+  const calls=[],scope={state:{settings:{},audioOutputDeviceId:'default'},els:{audio:{sinkId:'',setSinkId:()=>{throw new Error('MediaElementSource cannot switch');}}},normalizeAudioOutputDeviceId:x=>x,audioOutputSwitchSupported:()=>true,outputFailure:code=>code,saveAppearanceSettings:()=>{},renderAudioOutputControl:()=>{},syncMiniPlayerSoon:()=>{}};
+  let context={sinkId:'',async setSinkId(id){calls.push(id);this.sinkId=id;}};
+  scope.outputRoute=require('../src/renderer/outputRoute').createOutputRoute(()=>context||scope.els.audio);
   vm.createContext(scope);vm.runInContext(declaration('applyAudioOutputDevice'),scope);
   assert.equal(await scope.applyAudioOutputDevice('headset',{silent:true}),true);assert.deepEqual(calls,['headset']);assert.equal(scope.state.audioOutputDeviceId,'headset');
-  scope.safeAudioContext=()=>({setSinkId:async()=>{throw new Error('Device removed');}});
-  assert.equal(await scope.applyAudioOutputDevice('removed',{silent:true}),false);assert.equal(scope.state.audioOutputDeviceId,'headset');assert.equal(scope.state.audioOutputError,'Device removed');
-  let media='';scope.safeAudioContext=()=>null;scope.els.audio.setSinkId=async id=>{media=id;};assert.equal(await scope.applyAudioOutputDevice('direct',{silent:true}),true);assert.equal(media,'direct');
+  context.setSinkId=async()=>{throw new DOMException("removed","NotFoundError");};
+  assert.equal(await scope.applyAudioOutputDevice('removed'),false);
+  assert.equal(scope.state.audioOutputDeviceId,'headset');
+  assert.equal(scope.state.settings.audioOutputDeviceId,'headset');
+  assert.equal(scope.state.audioOutputError,'NotFoundError');
+  context=null;scope.els.audio.setSinkId=async id=>{scope.els.audio.sinkId=id;};
+  assert.equal(await scope.applyAudioOutputDevice('direct'),true);
+  assert.equal(scope.els.audio.sinkId,'direct');
 });

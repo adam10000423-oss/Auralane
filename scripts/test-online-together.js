@@ -56,6 +56,36 @@ test("large personal queues share only upcoming tracks and do not invent missing
   assert.throws(() => queueTracks(queue, { id: "local", localPath: "private" }, 10), error => error.code === "INVALID_QUEUE");
 });
 
+test("member intents survive several confirmed CAS conflicts without replaying an applied command", async () => {
+  const {relay,url}=await fixture(),host=createOnlineTogether({url,allowLocal:true});let injected=0,accepted=0;
+  const guest=createOnlineTogether({url,allowLocal:true,fetchImpl:async(input,options)=>{
+    const body=options?.body?JSON.parse(options.body):null;
+    if(body?.type==="add"&&injected<3){injected++;await host.playback({index:0,position:injected,playing:false});}
+    const response=await fetch(input,options);if(body?.type==="add"&&response.ok)accepted++;return response;
+  }});
+  try{await host.create("Host");await waitFor(()=>host.status().connected);await host.publish([song]);await host.playback({index:0,position:0,playing:false});await guest.join("Guest",host.status().code);await waitFor(()=>guest.status().connected);
+    await guest.action({action:"add",tracks:[{...song,id:"12345678901"}]});assert.equal(injected,3);assert.equal(accepted,1);assert.equal(guest.status().state.queue.filter(t=>t.id==="12345678901").length,1);
+  }finally{await guest.dispose();await host.dispose();await relay.close();}
+});
+
+test("queued host playback cannot apply an old index after a member reorders the queue",async()=>{
+  const {relay,url}=await fixture();let hold=false,release;
+  const host=createOnlineTogether({url,allowLocal:true,fetchImpl:async(input,options)=>{
+    const response=await fetch(input,options);
+    if(hold&&JSON.parse(options?.body||"{}").type==="permissions")await new Promise(resolve=>{release=resolve;});
+    return response;
+  }}),guest=createOnlineTogether({url,allowLocal:true});
+  try{
+    await host.create("Host");await waitFor(()=>host.status().connected);await host.publish([song,{...song,id:"12345678901"}]);await host.playback({index:0,playing:false,position:12});
+    await guest.join("Guest",host.status().code);await waitFor(()=>guest.status().connected);
+    const permissions={...host.status().state.permissions,reorder:true};hold=true;const pending=host.permissions(permissions);await waitFor(()=>release&&guest.status().state.permissions.reorder);
+    const stale=assert.rejects(host.playback({index:0,playing:true,position:12}),{code:"STALE_STATE"});
+    await guest.action({action:"reorder",trackId:"12345678901",beforeId:song.id});await waitFor(()=>host.status().state.queue[0]?.id==="12345678901");
+    release();await pending;await stale;
+    assert.equal(host.status().state.queue[host.status().state.playback.index].id,song.id);
+  }finally{release?.();await guest.dispose();await host.dispose();await relay.close();}
+});
+
 test("a room never silently falls back to an unsynchronized embedded player", () => {
   const fs = require("node:fs"), vm = require("node:vm"), path = require("node:path");
   const source = fs.readFileSync(path.join(__dirname, "../src/renderer/app.js"), "utf8");
@@ -65,6 +95,8 @@ test("a room never silently falls back to an unsynchronized embedded player", ()
     const state = { auth: { signedIn: true }, settings: { webFallback: true }, onlineTogether: { isActive: () => active } };
     assert.equal(vm.runInNewContext(source.slice(from, to) + "\nwebFallbackAllowed()", { state }), !active);
   }
+  const guest={auth:{signedIn:false},settings:{webFallback:true},onlineTogether:{isActive:()=>false}};
+  assert.equal(vm.runInNewContext(source.slice(from,to)+"\nwebFallbackAllowed()",{state:guest}),true);
 });
 
 test("cancelling during clock calibration never creates an unwanted room", async () => {

@@ -36,11 +36,37 @@
       label.append(text, input); card.append(label);
       input.addEventListener("input", () => {
         o.state.settings.lyricColors = { ...normalize(o.state.settings.lyricColors), [key]: input.value };
-        apply(o.state.settings.lyricColors); o.colorsChanged?.();
+        apply(o.state.settings.lyricColors); checkContrast(); o.colorsChanged?.();
       });
       input.addEventListener("change", () => o.save());
       return { key, index, text, input };
     });
+    const warning = card.appendChild(document.createElement("p"));
+    warning.className = "status";
+    warning.setAttribute("role","status");
+    const probe = document.createElement("canvas").getContext("2d");
+    function luminance(color) {
+      probe.fillStyle = color;
+      probe.fillRect(0, 0, 1, 1);
+      const [r,g,b] = Array.from(probe.getImageData(0,0,1,1).data, channel => {
+        const value = channel / 255;
+        return value <= .04045 ? value / 12.92 : ((value+.055)/1.055) ** 2.4;
+      });
+      return .2126*r + .7152*g + .0722*b;
+    }
+    function checkContrast() {
+      if (!toggle.checked || !probe) { warning.hidden = true; return; }
+      const surface = getComputedStyle(card).getPropertyValue("--surface").trim();
+      const bg = luminance(surface);
+      const faint = fields.filter(({input}) => {
+        const fg = luminance(input.value);
+        return (Math.max(bg,fg)+.05)/(Math.min(bg,fg)+.05) < 4.5;
+      });
+      warning.hidden = !faint.length;
+      const hint = {"zh-TW":"與主題底色對比偏低","zh-CN":"与主题底色对比偏低",ja:"テーマ背景とのコントラストが低い色",ko:"테마 배경과 대비가 낮은 색상"};
+      warning.textContent = faint.length ? (hint[o.state.settings.language] || "Low contrast against the theme background") +
+        ": " + faint.map(({text})=>text.textContent).join(", ") : "";
+    }
     const reset = document.createElement("button"); reset.type = "button"; reset.className = "secondary"; card.append(reset);
     function refresh() {
       const names = labels[o.state.settings.language] || labels.en;
@@ -51,6 +77,7 @@
         input.value = colors[key] || defaults[key]; input.disabled = !colors.enabled;
       }
       apply(colors);
+      checkContrast();
     }
     toggle.addEventListener("change", () => {
       const colors = normalize(o.state.settings.lyricColors);

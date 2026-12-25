@@ -54,13 +54,14 @@ test("Session and fullscreen word fill is continuous, audio-aligned, pausable an
     document.querySelector('.lyric-original').innerHTML=lyricOriginalHtml({text:'Nobody promised tomorrow',words:[{text:'Nobody',start:0,end:1},{text:'promised',start:1,end:2},{text:'tomo',start:2,end:3},{text:'rrow',start:3,end:4}]});
     window.audio={paused:false,seeking:false,readyState:4,playbackRate:1};
     window.word=document.querySelector('.lyric-fluid-word');
-    AuralaneLyricFill.update(word,.25,audio,true);word._fillAnimation.pause();word._fillAnimation.currentTime=250;
+    AuralaneLyricFill.update(word,.25,audio,false);
   },['alignedTimedLyricSegments','lyricOriginalHtml'].map(declaration).join('\n'));
   assert.equal(await page.locator('.lyric-grapheme').count(),0);
   assert.equal(await page.locator('.lyric-fluid-word').count(),4);
-  await page.waitForFunction(()=>getComputedStyle(word.querySelector('.lyric-word-fill')).clipPath.includes('75%'));
-  await page.evaluate(()=>word._fillAnimation.currentTime=625);
-  await page.waitForFunction(()=>getComputedStyle(word.querySelector('.lyric-word-fill')).clipPath.includes('37.5%'));
+  for(const now of [.25,.625]){
+    const sample=await page.evaluate(now=>{AuralaneLyricFill.update(word,now,audio,false);const overlay=word.querySelector('.lyric-word-fill'),css=getComputedStyle(overlay),offset=new DOMMatrix(css.transform).m41;return{fraction:offset/overlay.getBoundingClientRect().width,glyphOffset:offset+new DOMMatrix(getComputedStyle(word._fillGlyph).transform).m41,mask:css.maskImage};},now);
+    assert.ok(Math.abs(sample.fraction-(now-1))<.01);assert.ok(Math.abs(sample.glyphOffset)<.01);assert.match(sample.mask,/linear-gradient/);
+  }
   const controls=await page.evaluate(()=>{
     AuralaneLyricFill.update(word,.7,audio,false);
     const paused=word._fillAnimation.playState;
@@ -85,7 +86,7 @@ test("hidden Session updates logical time for floating lyrics without touching l
 });
 test("floating lyrics reuse their timeline and only resend it for source, translation or color changes",()=>{
   const sent=[];
-  const context={lyricWidgetActive:true,state:{settings:{desktopLyricsOpacity:65},lyrics:{found:true,lines:[{text:'Hello',time:1,words:[]}]},activeLyricIndex:0,currentTrack:{id:'song'},lyricsTranslationVisible:false},
+  const context={lyricWidgetActive:true,state:{settings:{desktopLyricsOpacity:65},lyrics:{found:true,synced:true,lines:[{text:'Hello',time:1,words:[]}]},activeLyricIndex:0,currentTrack:{id:'song'},lyricsTranslationVisible:false},
     window:{metro:{updateLyricText:value=>sent.push(value)}},document:{documentElement:{dataset:{colorScheme:'dark'}}},els:{audio:{playbackRate:1}},getThemeColorHex:()=>"#112233",lyricsTimelineNow:()=>1.5,lyricWidgetIsPlaying:()=>true,
     translatedTextForLine:()=>"",romanizedTextForLine:()=>"",alignedTimedLyricSegments:()=>[]};
   vm.createContext(context);vm.runInContext(declaration('syncLyricWidget'),context);

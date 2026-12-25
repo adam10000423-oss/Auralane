@@ -1,0 +1,11 @@
+svg.player-icon { fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+svg.player-icon[data-player-solid="true"] { fill:currentColor; stroke-width:0; }
+.expanded-panel-buttons .player-icon { width:26px; height:26px; }
+.expanded-track-actions .player-icon { width:19px; height:19px; }
+#expandedPlayer .expanded-modes .player-icon { width:23px; height:23px; }
+#expandedPlayer .controls #playButton .player-icon { width:66px; height:66px; }
+#expandedPlayer .controls :is(#prevButton,#nextButton) .player-icon { width:48px; height:48px; }
+@media(max-height:600px) and (orientation:landscape) {
+  #expandedPlayer .controls #playButton .player-icon { width:50px; height:50px; }
+  #expandedPlayer .controls :is(#prevButton,#nextButton) .player-icon { width:36px; height:36px; }
+}

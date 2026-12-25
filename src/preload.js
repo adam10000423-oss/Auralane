@@ -78,6 +78,7 @@ contextBridge.exposeInMainWorld("metro", {
   setWindowFullscreen: (value) => ipcRenderer.invoke("app:set-fullscreen", value),
   setTitleBarTheme: (payload) => ipcRenderer.invoke("app:set-titlebar-theme", payload),
   extractArtworkColor: (urls) => ipcRenderer.invoke("app:extract-artwork-color", urls),
+  fetchPlayerArtwork: url => ipcRenderer.invoke("artwork:fetch-image",url),
   setExpandedLyricsKeepAwake: (enabled) => ipcRenderer.invoke("app:set-expanded-lyrics-keep-awake", enabled),
   getPreferences: () => ipcRenderer.invoke("preferences:get"),
   setPreference: (payload) => ipcRenderer.invoke("preferences:set", payload),

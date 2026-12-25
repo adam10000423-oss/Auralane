@@ -15,7 +15,7 @@ test("line transitions animate only line containers, preserve words, and respect
       effects.forEach(a=>{a.pause();a.currentTime=250;});
       return {count:effects.length,wordAnimations:line.querySelector(".lyric-grapheme").getAnimations().length,textUnchanged:line.textContent===text,progress:line.querySelector(".lyric-grapheme").style.getPropertyValue("--grapheme-progress"),duration:effects[0].effect.getTiming().duration,delays:effects.map(a=>a.effect.getTiming().delay),origin:effects[0].effect.getKeyframes()[0].transformOrigin,transform:getComputedStyle(line.firstElementChild).transform};
     });
-    assert.equal(frame.count,2);assert.equal(frame.wordAnimations,0);assert.equal(frame.textUnchanged,true);assert.equal(frame.progress,".4");assert.equal(frame.duration,620);assert.deepEqual(frame.delays,[0,45]);assert.equal(frame.origin,"right center");assert.notEqual(frame.transform,"none");
+    assert.equal(frame.count,2);assert.equal(frame.wordAnimations,0);assert.equal(frame.textUnchanged,true);assert.equal(frame.progress,".4");assert.equal(frame.duration,760);assert.deepEqual(frame.delays,[0,35]);assert.equal(frame.origin,"right center");assert.notEqual(frame.transform,"none");
     const ended=await page.evaluate(async()=>{
       const line=document.querySelector(".lyric-line"),before=line.getAnimations({subtree:true}).filter(a=>a.effect.target.parentElement===line);
       AuralaneLyricMotion.enter(line);const replacement=line.getAnimations({subtree:true}).filter(a=>a.effect.target.parentElement===line);replacement.forEach(a=>a.finish());

@@ -1,0 +1,180 @@
+/* A single material per dialog. Controls tint it without adding another blur layer. */
+body {
+  --field-height: 38px;
+  --field-radius: 10px;
+  --field-fill: var(--surface-2);
+  --field-edge: color-mix(in srgb, var(--ink) 32%, var(--surface));
+  --field-hover: color-mix(in srgb, var(--ink) 52%, var(--surface));
+  --field-ring: color-mix(in srgb, var(--accent) 45%, var(--ink));
+  --action-fill: var(--button);
+  --action-hover: var(--button-hover);
+}
+body[data-material=glass]:not([data-reduce-transparency=true]) {
+  --field-fill: color-mix(in srgb, var(--surface-2) clamp(52%, var(--glass-surface-fill,65%), 82%), transparent);
+  --field-edge: color-mix(in srgb, var(--ink) 32%, transparent);
+  --action-fill: color-mix(in srgb, var(--ink) 9%, transparent);
+  --action-hover: color-mix(in srgb, var(--ink) 16%, transparent);
+}
+body :is(dialog,[role=dialog],[role=menu],.workspace-dialog-body,.lyrics-search-modal,.lyrics-timeline-modal,
+  .playlist-modal,.command-palette,.recognition-modal,.language-picker-panel,.lyrics-version-menu,.more-menu) {
+  overscroll-behavior:contain;
+}
+body :is(dialog,.lyrics-search-modal,.lyrics-timeline-modal,.playlist-modal,.recognition-modal,.command-palette) {
+  color:var(--ink);
+  border-color:var(--line);
+}
+/* The lens only refracts the rim. Diffuse page text behind the whole modal first. */
+@media (prefers-reduced-transparency:no-preference) {
+  html[data-color-scheme]:not(.apt-low-power,.apt-reduced-transparency) body[data-material=glass]:not([data-reduce-transparency=true]) :is(
+    dialog[open],.lyrics-search-modal,.lyrics-timeline-modal,.playlist-modal,.recognition-modal,.command-palette,.language-picker-panel
+  ) {
+    background:color-mix(in srgb,var(--surface) clamp(76%,var(--glass-surface-fill,78%),94%),transparent) !important;
+    border-color:color-mix(in srgb,var(--ink) 18%,transparent) !important;
+    backdrop-filter:blur(18px) var(--liquid-refraction, saturate(1)) saturate(125%) !important;
+    box-shadow:inset 0 1px 0 rgb(255 255 255 / 18%), 0 18px 62px rgb(0 0 0 / 22%);
+  }
+}
+html[data-color-scheme] body :is(.workspace-dialog-body,.source-tools,.integration-tools,.together-tools,
+  .auralane-listening-tools,.auralane-performance-tools,.feature-host-body,.st-fields) {
+  background:transparent !important;
+  box-shadow:none;
+  color:var(--ink);
+  font-family:inherit;
+  color-scheme:inherit;
+  min-width:0;
+}
+body :is(.workspace-dialog-body,.settings-card) :is(.source-tools,.together-tools,.integration-tools,
+  .auralane-listening-tools,.auralane-performance-tools) {
+  padding:0;
+  border:0;
+  width:100%;
+  max-width:none;
+  margin:0;
+}
+
+/* Composite search bars already own their background, border and clear icon. */
+html body :is(input:not([type]), input:is([type=text],[type=search],[type=email],[type=tel],
+  [type=url],[type=password],[type=number],[type=date],[type=time],[type=datetime-local],[type=file]),
+  textarea,select):not(:where(.search *, .collection-search *, .music-video-toolbar *,
+  .lyrics-expanded-controls *, .lyrics-quick-display *, [hidden])) {
+  box-sizing:border-box;
+  min-inline-size:0;
+  max-inline-size:100%;
+  min-block-size:var(--field-height);
+  padding-block:7px;
+  padding-inline-start:12px;
+  padding-inline-end:12px;
+  color:var(--ink) !important;
+  caret-color:var(--accent);
+  background-color:var(--field-fill) !important;
+  border:1px solid var(--field-edge) !important;
+  border-radius:var(--field-radius) !important;
+  font-family:inherit;
+  font-size:14px;
+  line-height:1.45;
+  box-shadow:inset 0 1px 1px rgb(0 0 0 / 4%);
+  transition:background-color .15s, border-color .15s, box-shadow .15s;
+}
+html body select:not(:where(.music-video-toolbar *, .lyrics-expanded-controls *, .lyrics-quick-display *, [hidden])) {
+  cursor:pointer;
+  padding-inline-end:8px;
+  text-overflow:ellipsis;
+}
+body select :is(option,optgroup) { background:var(--surface-2); color:var(--ink); }
+body :is(input,textarea)::placeholder { color:var(--muted); opacity:1; }
+body textarea { resize:vertical; }
+body input[type=file]::file-selector-button {
+  border:0; border-radius:6px; color:var(--ink); background:var(--action-fill);
+  padding:5px 10px; margin-inline-end:10px; font:inherit; cursor:pointer;
+}
+html body :is(input,textarea,select):disabled { cursor:not-allowed; }
+body :is(.feature-host,.settings-card,dialog,.music-service-library) input:is([type=checkbox],[type=radio]) { accent-color:var(--accent); }
+html body :is(input,textarea,select,button,summary,[role=button],[role=option]):focus-visible {
+  outline:2px solid var(--field-ring) !important;
+  outline-offset:2px;
+}
+html body :is(.collection-search,.search):focus-within {
+  outline:2px solid var(--field-ring);
+  outline-offset:2px;
+}
+html body :is(.search,.collection-search) input:focus-visible { outline:none !important; }
+html body .workspace-clear-wrap > button.input-clear {
+  width:26px; height:26px; min-height:26px; min-width:26px; margin:0;
+  padding:5px; border:0; border-radius:6px; background:transparent; color:var(--muted);
+}
+html body .workspace-clear-wrap > button.input-clear:hover { background:var(--action-hover); color:var(--ink); }
+html body :is(.source-tools,.source-editor,.integration-tools,.integration-editor,.together-tools,
+  .auralane-listening-tools,.auralane-performance-tools,.online-room-dialog,.workspace-dialog,.replay-export)
+  button:not(:where(.icon-button,.primary,.primary-action,.active,.danger,.input-clear,.workspace-icon,[aria-pressed=true],[role=tab])) {
+  margin:0;
+  min-height:var(--field-height);
+  border-radius:var(--field-radius);
+  padding:7px 14px;
+  background:var(--action-fill);
+  border:1px solid var(--line-soft);
+  color:var(--ink);
+  font:inherit;
+  font-weight:550;
+}
+@media (hover:hover) {
+  html body :is(input:not([type]),input:is([type=text],[type=search],[type=date],[type=url],[type=number],[type=password]),
+    select,textarea):not(:disabled):not(:where(.search *, .collection-search *, .music-video-toolbar *)):hover {
+    border-color:var(--field-hover) !important;
+  }
+  html body :is(.source-tools,.integration-tools,.together-tools,.auralane-listening-tools,
+    .auralane-performance-tools,.replay-export) button:not(:disabled,.input-clear):hover {
+    background:var(--action-hover);
+  }
+}
+
+/* The version panel is the dialog body, not a second settings section. */
+.feature-host-versions .source-tools .st-versions { border:0; margin:0; padding:0; }
+.feature-host-versions .st-versions h2 { margin:0 0 18px; font-size:16px; font-weight:600; line-height:1.45; }
+.feature-host-versions .st-query { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; align-items:end; }
+.feature-host-versions .st-query .st-field {
+  margin:0; display:grid; gap:6px; align-items:stretch; justify-items:stretch; text-align:start;
+}
+.feature-host-versions .st-field > span,.feature-host-versions .st-message { color:var(--muted); font-size:13px; }
+.feature-host-versions .st-query :is(input,button[type=submit]) { height:var(--field-height); margin:0; }
+html body .feature-host-versions .source-tools .st-query button[type=submit],
+html body :is(.replay-export,.offline-translation-controls) button.workspace-icon {
+  color:var(--ink);
+  background:color-mix(in srgb,var(--accent) 19%,var(--action-fill));
+  border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line-soft));
+}
+.feature-host-versions .st-message { margin:14px 0 0; }
+.feature-host-versions .st-details strong { font-size:15px; }
+.feature-host-versions .st-details > span { color:var(--muted); }
+.feature-host-versions .st-version-meta { font-variant-numeric:tabular-nums; }
+.feature-host-versions .st-version-list { margin-top:2px; }
+.feature-host-versions .st-version > button { margin:0; }
+@media(max-width:560px) {
+  .feature-host-versions .source-tools .st-query { grid-template-columns:minmax(0,1fr); gap:8px; }
+}
+
+.workspace-replay .replay-options,.workspace-replay .replay-export {
+  display:inline-flex; align-items:center; gap:8px; max-width:100%; min-width:0;
+}
+.workspace-replay .replay-options { flex-wrap:wrap; margin-inline-start:auto; }
+.workspace-replay .replay-export { flex:none; }
+.workspace-replay .replay-options :is(input,select,.workspace-icon) { height:var(--field-height); margin:0; }
+.workspace-replay .replay-export select { width:94px; font-weight:550; }
+.settings-card .settings-field.offline-translation-setting {
+  grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:12px;
+}
+.offline-translation-controls { justify-self:end; }
+html body :is(.replay-export,.offline-translation-controls) button.workspace-icon {
+  height:var(--field-height);
+  width:var(--field-height); flex-basis:var(--field-height); padding:0; border-radius:var(--field-radius);
+  display:inline-grid; place-items:center;
+}
+@media(hover:hover) {
+  html body .feature-host-versions .source-tools .st-query button[type=submit]:hover,
+  html body :is(.replay-export,.offline-translation-controls) button.workspace-icon:hover:not(:disabled) { background:color-mix(in srgb,var(--accent) 30%,var(--action-hover)); }
+}
+@media(max-width:680px) { .workspace-replay .replay-options { margin-inline-start:0; } }
+@media(prefers-reduced-motion:reduce) { html body :is(input,textarea,select) { transition:none; } }
+@media(forced-colors:active) {
+  html body :is(input,textarea,select,button,summary,[role=button],[role=option]):focus-visible { outline-color:Highlight !important; }
+  html body :is(input,textarea,select) { border-color:ButtonText !important; }
+}

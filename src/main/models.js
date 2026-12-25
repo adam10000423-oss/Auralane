@@ -7,6 +7,12 @@ function normalizeBool(value) {
   return value === true;
 }
 
+function releaseMetadata(input = {}) {
+  const raw = input.releaseDate || input.releaseDateTime || input.preReleaseInfo?.releaseDate;
+  const releaseDate = typeof raw === "string" && /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(raw) && Number.isFinite(Date.parse(raw)) ? raw : null;
+  return { ...(releaseDate ? { releaseDate } : {}), ...(input.isUpcoming === true || input.isPreRelease === true ? { isUpcoming: true } : {}) };
+}
+
 function inferItemType(item = {}) {
   const browseId = asString(item.browseId || item.id);
   if (item.type) return item.type;
@@ -46,6 +52,7 @@ function normalizeAlbum(input = {}) {
   const browseId = asString(input.browseId || input.id);
   if (!browseId && !input.title) return null;
   return {
+    ...input,
     id: browseId || asString(input.id || input.title),
     browseId: browseId || null,
     params: input.params || null,
@@ -71,6 +78,7 @@ function normalizeTrack(input = {}) {
     videoId,
     type: "track",
     kind: "track",
+    ...(input.type === "video" || input.kind === "video" ? {isVideo:true} : {}),
     title: asString(input.title, "Untitled"),
     subtitle: asString(input.subtitle || artist, "YouTube Music"),
     thumbnail: asString(input.thumbnail),
@@ -162,6 +170,8 @@ function normalizeHeader(input = {}, fallback = {}) {
     thumbnail: asString(input.thumbnail || fallback.thumbnail),
     background: asString(input.background || input.thumbnail || fallback.background || fallback.thumbnail),
     playlistId: input.playlistId || fallback.playlistId || null,
+    releaseDate:input.releaseDate||fallback.releaseDate||null,
+    isUpcoming:input.isUpcoming===true||fallback.isUpcoming===true,
     inLibrary: normalizeBool(input.inLibrary || fallback.inLibrary),
     libraryAddToken: input.libraryAddToken || fallback.libraryAddToken || null,
     libraryRemoveToken: input.libraryRemoveToken || fallback.libraryRemoveToken || null
@@ -210,6 +220,7 @@ function mergePageResults(base = {}, next = {}) {
 }
 
 module.exports = {
+  releaseMetadata,
   normalizeTrack,
   normalizeBrowseItem,
   normalizeSection,

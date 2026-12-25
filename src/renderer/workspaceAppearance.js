@@ -62,11 +62,13 @@
         const section=document.createElement("section");section.className=old.className;for(const [key,value]of Object.entries(old.dataset))section.dataset[key]=value;
         for(const child of [...old.childNodes]){if(child.nodeName==="SUMMARY"){const h=document.createElement("h2");h.append(...child.childNodes);section.append(h);}else section.append(child);}old.replaceWith(section);
       }
-      const names = labels[o.state.settings.language] || labels.en; heading.textContent = names[1]; nav.replaceChildren();
+      const names = labels[o.state.settings.language] || labels.en; heading.textContent = names[1];
+      for(const old of nav.querySelectorAll(":scope > button:not([data-workspace-settings])"))old.remove();
       for (const [index, key] of groups.entries()) {
         if (key === "connections") continue;
-        const button = document.createElement("button"); button.type = "button"; button.textContent = names[index]; button.classList.toggle("active", key === active); button.setAttribute("aria-pressed", String(key === active));
-        button.addEventListener("click", () => { active = key; refresh(); }); nav.append(button);
+        let button=nav.querySelector(`[data-workspace-settings="${key}"]`);
+        if(!button){button=document.createElement("button");button.type="button";button.dataset.workspaceSettings=key;button.addEventListener("click",()=>show(key));nav.append(button);}
+        button.textContent = names[index]; button.classList.toggle("active", key === active); button.setAttribute("aria-pressed", String(key === active));
       }
       for (const card of grid.querySelectorAll(":scope > .settings-card, :scope > .feature-host > .settings-card")) { classify(card); card.classList.remove("settings-filtered-out"); card.hidden = card.dataset.workspaceCategory !== active; }
       o.state.performanceTools?.refresh();
@@ -97,6 +99,7 @@
       visual.append(...[toggles[4], panel.querySelector(".apt-artwork-form"), panel.querySelector(".apt-artwork-status"), panel.querySelector(".apt-artwork"),panel.querySelector(".apt-youtube-artwork")].filter(Boolean)); appearance.append(visual);
       section.remove(); refresh();
     }
-    refresh(); return { refresh, organizePerformance, show: key => { if (groups.includes(key)) { active = key; refresh(); } }, destroy() { clearTimeout(transparencySaveTimer); observer.disconnect(); nav.remove(); } };
+    function show(key){if(!groups.includes(key))return;const changed=active!==key;active=key;refresh();if(changed)document.querySelector(".main")?.scrollTo({top:0,behavior:"instant"});}
+    refresh(); return { refresh, organizePerformance, show, destroy() { clearTimeout(transparencySaveTimer); observer.disconnect(); nav.remove(); } };
   } };
 })();

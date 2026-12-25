@@ -1,5 +1,5 @@
 "use strict";
-const PROVIDERS=["netease","musixmatch","betterlyrics","lrclib","kugou","paxsenix","lyricsplus","lyrics-ovh","youtube-transcript","lrc-red","binilyrics","unison","betterlyrics-portato","genius"];
+const PROVIDERS=["netease","musixmatch","betterlyrics","lrclib","kugou","paxsenix","lyricsplus","lyrics-ovh","youtube-transcript","lrc-red","binilyrics","unison","betterlyrics-portato","genius","youtube-music"];
 function accountId(account={},signedIn=false){
   const normalized=String(account?.email||account?.channelHandle||account?.name||(signedIn?"signed-in":"guest")).toLowerCase();
   const ascii=normalized.replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,48);
@@ -9,6 +9,9 @@ function accountId(account={},signedIn=false){
 }
 function normalize(value={}){
   return {material:value.material==="glass"?"glass":"standard",smartQueue:value.smartQueue!==false,
+    ...(["off","standard","smart","dj"].includes(value.automixMode)?{automixMode:value.automixMode}:{}),
+    ...(typeof value.crossfadeSeconds==="number"&&Number.isFinite(value.crossfadeSeconds)?{crossfadeSeconds:Math.max(0,Math.min(12,value.crossfadeSeconds))}:{}),
+    ...(Number.isInteger(value.musicVideoQuality)&&value.musicVideoQuality>=144&&value.musicVideoQuality<=8640?{musicVideoQuality:value.musicVideoQuality}:{}),
     ...(value.lyricColors&&typeof value.lyricColors==="object"?{lyricColors:require("../renderer/lyricColors").normalize(value.lyricColors)}:{}),
     reduceTransparency:value.reduceTransparency===true,
     ...(["song","theme","plain","custom"].includes(value.lyricsFullscreenBackground)?{lyricsFullscreenBackground:value.lyricsFullscreenBackground}:{}),

@@ -10,6 +10,12 @@ const { TranslationPack } = require("./translationPack");
 const { createMusicIntegrations, createSafeStorage } = require("./musicIntegrations");
 const { createSpotifyLibrary } = require("./spotifyLibrary");
 const { createSpotifyAccounts } = require("./spotifyAccounts");
+const { createLibraryExtensions } = require("./libraryExtensions");
+const { createMediaDiscovery } = require("./mediaDiscovery");
+const { createCasting } = require("./casting");
+const { createMusicServices } = require("./musicServices");
+const { createNativeOutput } = require("./nativeOutput");
+const { AutomixModelHost } = require("./automixModelHost");
 
 const CHANNEL = "features:request";
 const EVENT = "features:event";
@@ -64,6 +70,7 @@ async function registerFeatures({ ipcMain, mainWindow, youtube, app, safeStorage
     config = saved.sources;
   } catch (e) { if (e.code !== "ENOENT") configError = "SOURCE_CONFIG_INVALID"; }
   const yt = { search(...args) { const service = youtube?.(); if (!service?.search) throw fault("SEARCH_UNAVAILABLE"); return service.search(...args); } };
+  yt.playback = (...args) => { const service = youtube?.(); if (!service?.playback) throw fault("PLAYBACK_UNAVAILABLE"); return service.playback(...args); };
   const Source = dependencies.SourceManager || SourceManager;
   let sources;
   try { sources = new Source({ sources: config, secureStore: secrets, youtube: yt }); }
@@ -100,6 +107,53 @@ async function registerFeatures({ ipcMain, mainWindow, youtube, app, safeStorage
   const saveSources = async () => { await atomicJSON(configFile, { version: 1, sources: sources.exportConfig() }); configError = null; };
   const handlers = Object.create(null);
   const add = (name, required, optional, fn) => { handlers[name] = p => { shape(p, required, optional); return fn(p); }; };
+  let automixModels;
+  add("automix.endpoint", [], [], async () => {
+    automixModels ||= new AutomixModelHost({ root, onProgress: value => emit("automix.modelProgress", value) });
+    return { url: await automixModels.endpoint() };
+  });
+  add("automix.cache", ["id","duration"], ["structure"], async p => {
+    if(!/^[A-Za-z0-9_-]{11}$/.test(string(p.id,11))||!Number.isFinite(p.duration)||p.duration<=0||p.duration>480)throw fault("INVALID_REQUEST");
+    if(p.structure)shape(p.structure,["introEnd","outroStart"]);
+    automixModels ||= new AutomixModelHost({root,onProgress:value=>emit("automix.modelProgress",value)});
+    return automixModels.cached({id:p.id,duration:p.duration},p.structure);
+  });
+  let extensions;
+  const data = () => extensions ||= createLibraryExtensions({ root, youtube: yt, emit,
+    vault: createSafeStorage({ filePath: path.join(root, "library-extension-secrets.enc"), safeStorage }),
+    openExternal: url => (dependencies.shell || require("electron").shell).openExternal(url) });
+  const media = createMediaDiscovery({ spotifyCanvas: dependencies.spotifyCanvas });
+  const casting = createCasting({ youtube: yt, emit });
+  let musicServices;
+  const personalMusic=()=>musicServices||=createMusicServices({root,vault:createSafeStorage({filePath:path.join(root,"music-services.enc"),safeStorage}),youtube:{library:(...args)=>youtube().library(...args),artist:(...args)=>youtube().artist(...args),continuation:(...args)=>youtube().continuation(...args)}});
+  add("music.status",[],[],()=>personalMusic().status());
+  add("music.radio.save",["station"],[],p=>personalMusic().saveStation(p.station));
+  add("music.radio.import",["text","name"],[],p=>personalMusic().importStations(string(p.text,1024*1024),string(p.name,256)));
+  add("music.remove",["kind","id"],[],p=>personalMusic().remove(p.kind,string(p.id,36)));
+  add("music.server.save",["server"],[],p=>personalMusic().saveServer(p.server));
+  add("music.server.browse",["id"],["options"],p=>personalMusic().browse(string(p.id,36),p.options||{}));
+  add("music.media",["source"],[],p=>personalMusic().media(p.source));
+  add("music.star",["source","liked"],[],p=>personalMusic().star(p.source,boolean(p.liked)));
+  add("music.feed",[],["account","offset","refresh"],p=>personalMusic().feed(p));
+  const nativeOutput=createNativeOutput({root,emit});
+  add("output.status",[],[],()=>nativeOutput.status());
+  add("output.configure",["settings"],[],p=>nativeOutput.configure(p.settings));
+  add("output.play",["url"],["position","volume"],p=>nativeOutput.play(p));
+  add("output.command",["action"],["value"],p=>nativeOutput.command(p.action,p.value));
+  add("cast.discover", [], [], () => casting.discover());
+  add("cast.status", [], [], () => casting.status());
+  add("cast.start", ["id", "track"], ["position"], p => { string(p.id,36); track(p.track); if(p.position!==undefined&&(!Number.isFinite(p.position)||p.position<0||p.position>86400))throw fault("INVALID_REQUEST");return casting.start(p.id,p.track,p.position); });
+  add("cast.command", ["action"], ["value"], p => casting.command(p.action,p.value));
+  add("media.canvas", ["track"], [], p => media.canvas(track(p.track)));
+  add("media.bestPart", ["id"], [], p => media.bestPart(string(p.id, 11)));
+  for (const method of ["status", "backup", "sync", "cloudList", "disconnect", "exportBackup", "cancelImport"]) add(`extensions.${method}`, [], [], async () => (await data())[method]());
+  add("extensions.configure", ["settings"], [], async p => (await data()).configure(p.settings));
+  add("extensions.snapshot", ["snapshot"], [], async p => (await data()).stage(p.snapshot));
+  add("extensions.mergeListening", ["local", "incoming"], [], async p => (await data()).mergeListening(p.local,p.incoming));
+  add("extensions.connect", [], ["secret"], async p => (await data()).connect(p.secret));
+  for (const method of ["restore", "cloudRestore"]) add(`extensions.${method}`, ["id"], ["password"], async p => (await data())[method](string(p.id, 200), p.password));
+  add("extensions.importBackup", ["base64"], ["password"], async p => (await data()).importBackup(p.base64, p.password));
+  add("extensions.matchImport", ["text", "name"], [], async p => (await data()).matchImport(p.text, p.name));
   let spotify = null, spotifyAccount = "";
   function spotifyFor(account) {
     string(account, 256);
@@ -144,12 +198,12 @@ async function registerFeatures({ ipcMain, mainWindow, youtube, app, safeStorage
   add("online.create", ["name"], ["permissions"], p => serialRoom(async () => { string(p.name, 40); await room.disable(); return online.create(p.name, p.permissions); }));
   add("online.join", ["name", "code"], [], p => serialRoom(async () => { string(p.name, 40); string(p.code, 20); await room.disable(); return online.join(p.name, p.code); }));
   add("online.leave", [], [], () => online.leave());
-  add("online.publish", ["tracks"], [], p => online.publish(p.tracks));
+  add("online.publish", ["tracks"], ["expectedSeq"], p => {if(p.expectedSeq!==undefined)integer(p.expectedSeq);return online.publish(p.tracks,p.expectedSeq);});
   add("online.permissions", ["permissions"], [], p => online.permissions(p.permissions));
   add("online.action", ["action"], ["playing", "position", "direction", "trackId", "beforeId", "tracks", "next"], p => online.action(p));
-  add("online.playback", ["index", "playing", "position"], [], p => {
+  add("online.playback", ["index", "playing", "position"], ["expectedSeq"], p => {
     if (!Number.isInteger(p.index) || p.index < -1 || p.index > 199 || typeof p.playing !== "boolean" || !Number.isFinite(p.position) || p.position < 0 || p.position > 86400) throw fault("INVALID_REQUEST");
-    return online.playback(p);
+    if(p.expectedSeq!==undefined)integer(p.expectedSeq);return online.playback(p);
   });
   add("room.addresses", [], [], () => localAddresses());
   add("room.state", [], [], () => room.getState());
@@ -222,7 +276,8 @@ async function registerFeatures({ ipcMain, mainWindow, youtube, app, safeStorage
   ipcMain.handle("features:request", async (event, request) => {
     try {
       guard(event); shape(request, ["type"], ["payload"]); string(request.type, 80);
-      if (Buffer.byteLength(JSON.stringify(request)) > 262144) throw fault("REQUEST_TOO_LARGE");
+      const large = ["extensions.snapshot", "extensions.importBackup", "extensions.matchImport", "extensions.mergeListening","music.radio.import"].includes(request.type);
+      if (Buffer.byteLength(JSON.stringify(request)) > (large ? 12 * 1024 * 1024 : 262144)) throw fault("REQUEST_TOO_LARGE");
       if (!Object.hasOwn(handlers, request.type)) throw fault("UNKNOWN_REQUEST");
       return { ok: true, value: await handlers[request.type](request.payload ?? {}) };
     } catch (error) {
@@ -231,7 +286,7 @@ async function registerFeatures({ ipcMain, mainWindow, youtube, app, safeStorage
     }
   });
   const lifecycle = [];
-  const reset = () => { telemetry = false; importJob?.controller.abort(); void online.leave().catch(() => {}); void serialRoom(() => room.disable()).catch(() => {}); };
+  const reset = () => { telemetry = false; importJob?.controller.abort(); void casting.command("stop").catch(() => {}); void online.leave().catch(() => {}); void serialRoom(() => room.disable()).catch(() => {}); };
   const contents = mainWindow()?.webContents;
   function listen(target, name, fn) { if (target?.on) { target.on(name, fn); lifecycle.push(() => target.removeListener(name, fn)); } }
   listen(contents, "did-start-navigation", (_e, _url, _inPlace, isMainFrame) => { if (isMainFrame) reset(); });
@@ -244,6 +299,12 @@ async function registerFeatures({ ipcMain, mainWindow, youtube, app, safeStorage
       if (disposed) return; disposed = true; telemetry = false;
       ipcMain.removeHandler(CHANNEL); lifecycle.forEach(fn => fn()); offRoom(); offOnline(); offTranslation(); importJob?.controller.abort();
       await translationPack.cancel();
+      await automixModels?.dispose();
+      if (extensions) await (await extensions).dispose();
+      if (musicServices) await musicServices.dispose();
+      await nativeOutput.dispose();
+      media.clear();
+      await casting.dispose();
       spotify?.dispose();
       await online.dispose();
       await serialRoom(() => room.disable()); await sourceChain;

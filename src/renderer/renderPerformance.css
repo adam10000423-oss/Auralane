@@ -7,7 +7,7 @@ html[data-color-scheme] :is(.lyrics-list,.focus-lyrics-list) .lyric-word.lyric-f
   position:relative;
   background:none !important;background-clip:border-box;-webkit-background-clip:border-box;
   color:var(--fluid-upcoming) !important;-webkit-text-fill-color:currentColor !important;
-  transform:none !important;text-shadow:none !important;filter:none !important;
+  transform:none;transform-origin:50% 80%;text-shadow:none !important;filter:none !important;
   transition:none !important;
 }
 html[data-color-scheme] :is(.lyrics-list,.focus-lyrics-list) .lyric-fluid-word > .lyric-word-fill {
@@ -27,4 +27,4 @@ html[data-color-scheme] :is(.lyrics-list,.focus-lyrics-list) :is(.lyric-fluid-wo
 .lyric-line[dir=rtl] .lyric-word-fill { clip-path:inset(0 0 0 100%); }
 #queueList { overflow-anchor:none; }
 #queueList > .queue-row { content-visibility:auto;contain-intrinsic-block-size:auto 80px; }
-#queueList > .queue-row.dragging { content-visibility:visible; }
+#queueList > .queue-row:is(.dragging,.active) { content-visibility:visible; }

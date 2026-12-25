@@ -5,10 +5,35 @@ node_modules/
 # Builds
 dist/
 dist-mac/
+.tauri-web/
+.tauri-service/
+dist-tauri/
+src-tauri/target/
+src-tauri/gen/
 
 # Env
 .venv/
 .env
+.env.*
+!.env.example
+*.key
+*.dpapi
+*.pem
+*.pfx
+*.p12
+*.jks
+*.dmp
+*.pdb
+*.sqlite*
+*.cookies
+cookies.txt
+credentials.json
+
+# Workstation-specific verification notes and battery-monitor harnesses
+/docs/ux-audit-*.md
+/docs/verification-*.md
+/scripts/test-native-lyric-soak.js
+/scripts/test-native-main-automix.js
 
 # Temp
 *.log

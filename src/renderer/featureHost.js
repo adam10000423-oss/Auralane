@@ -390,15 +390,15 @@
     if (versionDialog) observer?.observe(versionDialog.dialog, { childList: true, subtree: true, characterData: true });
     localize(settings); localize(queue);
     if (snapshots) localize(snapshots.dialog); if (versionDialog) localize(versionDialog.dialog);
-    const ready = Promise.all([modules.sources?.ready, request("host.status").then(value => { if (value.sourceConfigError) report(new Error(value.sourceConfigError)); }).catch(report)]);
+    const ready = Promise.all([modules.sources?.ready, modules.listening?.ready, request("host.status").then(value => { if (value.sourceConfigError) report(new Error(value.sourceConfigError)); }).catch(report)]);
     return {
       ready, modules, syncQueue, syncPlayback,
-      async refresh() { modules.listening?.refreshAccount(); await modules.sources?.refresh(); await modules.integrations?.refresh(); localize(settings); localize(queue); if (snapshots) localize(snapshots.dialog); if (versionDialog) localize(versionDialog.dialog); },
+      async refresh() { await modules.listening?.refreshAccount(); await modules.sources?.refresh(); await modules.integrations?.refresh(); localize(settings); localize(queue); if (snapshots) localize(snapshots.dialog); if (versionDialog) localize(versionDialog.dialog); },
       showVersions: track => { if (versionDialog) { if (!versionDialog.dialog.open) versionDialog.dialog.showModal(); } else versionHost.parentNode.open = true; return modules.versions?.showVersions(track); },
       async dispose() {
         if (disposed) return;
         observer?.disconnect(); cleanup.forEach(fn => { if (typeof fn === "function") fn(); });
-        modules.integrations?.destroy(); modules.listening?.destroy(); modules.sources?.destroy(); modules.versions?.destroy();
+        modules.integrations?.destroy(); await modules.listening?.destroy(); modules.sources?.destroy(); modules.versions?.destroy();
         try { await modules.together?.dispose(); await request("integrations.enablePlayback", { enabled: false }); }
         finally { disposed = true; await roomWork.catch(() => {}); settings.remove(); queue.remove(); }
       }

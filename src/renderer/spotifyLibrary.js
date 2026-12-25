@@ -121,7 +121,7 @@
       else tools.append(button("user", "login", () => run(async () => { signingIn = true; render();const result=await request("login");applyAccounts(result); signingIn = false; connected = true; await open(null); }), !busy));
       head.append(title, tools); host.append(head);
       const status = n("p", signingIn ? loginWaiting() : matching ? `${t("matching")} ${completed}/${matchTotal}` : busy ? t("loading") : failure || notice || (!connected ? t("expired") : ""), "status"); status.setAttribute("role", "status"); host.append(status);
-      if (busy) host.append(button("close", "cancel", () => { cancelled = true; void request("cancel").catch(() => {}); }));
+      if (busy && (signingIn || matching)) tools.append(button("close", "cancel", () => { cancelled = true; void request("cancel").catch(() => {}); }));
       if (failure) host.append(button("refresh", "retry", () => run(async () => { if (connected) await open(selected); else await initialize(); }), !busy));
       if (!connected) return;
       if (selected) {

@@ -7,17 +7,31 @@
 <p align="center"><strong>A desktop YouTube Music client</strong></p>
 
 <p align="center">
-  <a href="https://github.com/adam10000423-oss/Auralane/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/adam10000423-oss/Auralane?style=for-the-badge&amp;label=RELEASE&amp;color=478cc9"></a>
+  <a href="https://github.com/adam10000423-oss/Auralane/releases/tag/tauri-v1.2.0"><img alt="Windows Tauri 1.2.0" src="https://img.shields.io/badge/Windows_Tauri-v1.2.0-478cc9?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/adam10000423-oss/Auralane?style=for-the-badge&amp;label=LICENSE&amp;color=d17b43"></a>
   <a href="https://github.com/adam10000423-oss/Auralane/releases"><img alt="Total release downloads" src="https://img.shields.io/github/downloads/adam10000423-oss/Auralane/total?style=for-the-badge&amp;label=DOWNLOADS&amp;color=78ad42"></a>
   <a href="https://github.com/adam10000423-oss/Auralane/actions/workflows/release.yml"><img alt="Release build status" src="https://img.shields.io/github/actions/workflow/status/adam10000423-oss/Auralane/release.yml?style=for-the-badge&amp;label=BUILD&amp;color=4babb9"></a>
 </p>
 
-Auralane is a desktop music player for YouTube Music, built with Electron. It combines discovery, queue management, local music, offline playback, synchronized lyrics, translation, desktop lyrics, and compact player experiences in one focused interface.
+Auralane brings YouTube Music and local tracks together in one desktop player. Build a queue, follow translated lyrics word by word, or keep the Mini Player and floating lyrics on top while you work.
 
 > Auralane is an independent, unofficial client. It is not affiliated with or endorsed by Google or YouTube.
 
-## What's new in 1.1.0
+**[Download 1.2.0 for Windows x64](https://github.com/adam10000423-oss/Auralane/releases/download/tauri-v1.2.0/Auralane-Tauri-1.2.0-x64-setup.exe)** · [Release notes and checksums](https://github.com/adam10000423-oss/Auralane/releases/tag/tauri-v1.2.0) · [macOS and Windows Electron packages](#download)
+
+## Windows 1.2.0
+
+The Windows installer is named **Auralane Tauri Preview**. It runs the main window in Tauri and WebView2, with a separate profile and update channel. Install it alongside Electron 1.1.0 and sign in again. The installer does not migrate your accounts, settings or downloads.
+
+- **Home and queue:** drag shelves into your preferred order. Play Next and Add to Queue keep repeated requests as separate entries, so you can move or remove one copy at a time.
+- **Song and Video:** switch sources without opening a separate video window. The expanded player can show lyrics or the queue alongside the video. Video captions, lyric choices and timing are handled separately from the recording.
+- **Desktop playback:** the [Mini Player and floating lyrics](docs/electron-auxiliary.md) follow the audio clock, including pauses, seeks and buffering. Both windows share one Electron installation with the music service.
+- **Appearance:** keep your Liquid Glass settings, custom image or video background and lyric colors. The floating window supports a single line, a next-line preview or a translation.
+- **Storage:** the Windows installer requests transparent compression for selected application files where supported. No separate Node runtime is installed. Optional models, audio downloads and caches are separate from the base install.
+
+See the [1.2.0 release notes](.github/release-notes/tauri-v1.2.0.md) for installation, new playback options, limitations and verification.
+
+## Electron 1.1.0
 
 - **Make the player yours:** Liquid Glass or Standard, light/dark/system appearance, adjustable transparency, and your own image or locally cached video background.
 - **Continuous karaoke:** smooth word-level color fill in both Session and full-screen lyrics, custom lyric colors, intro cues, improved backing-vocal presentation and less repaint work during playback.
@@ -30,6 +44,8 @@ Auralane is a desktop music player for YouTube Music, built with Electron. It co
 See the [detailed 1.1.0 release notes](.github/release-notes/v1.1.0.md) for changes, download choices and limitations.
 
 ## Download
+
+For the new Windows player, use the [1.2.0 installer](https://github.com/adam10000423-oss/Auralane/releases/tag/tauri-v1.2.0). The packages below and the screenshot gallery are for **Electron 1.1.0**.
 
 | Platform | Package | Notes |
 | --- | --- | --- |
@@ -219,6 +235,10 @@ npm start
 The offline translation runtime and models are **not bundled**. On Windows x64, Settings can download the separately published, checksum-verified optional pack and delete it later. It is approximately 808 MB to download and needs additional extracted disk space. Online translation remains available without it; speed depends on the provider, cache and network, not a guaranteed two-second deadline. Other platforms currently use online translation.
 
 ## Build packages
+
+**Windows Tauri:** install Node.js 24, Rust 1.94 or newer (MSVC), Visual Studio C++ build tools, Windows SDK and WebView2. Run `npm ci`, then `npm run tauri:dev`. Use `npm run tauri:build` for a local installer. Release signing credentials are not required for a local build.
+
+**Electron:** use the following commands for the original Windows and macOS edition.
 
 ```powershell
 npm ci

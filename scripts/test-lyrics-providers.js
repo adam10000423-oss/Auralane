@@ -29,7 +29,7 @@ function errorCode(code) {
 }
 
 test("exports immutable provider IDs and labels", () => {
-  assert.equal(providerIds.length, 5);
+  assert.equal(providerIds.length, 6);
   assert.ok(Object.isFrozen(providerIds));
   assert.ok(Object.isFrozen(labels));
   for (const id of providerIds) assert.ok(labels[id]);

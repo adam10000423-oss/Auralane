@@ -1,10 +1,10 @@
 const path = require("node:path");
 const { spawn } = require("node:child_process");
-const { app } = require("electron");
 const fs = require("node:fs");
 
 class LocalTranslationService {
-  constructor() {
+  constructor(application = require("electron").app) {
+    this.app = application;
     this.process = null;
     this.buffer = "";
     this.sequence = 0;
@@ -12,19 +12,19 @@ class LocalTranslationService {
   }
 
   paths() {
-    const root = path.join(app.getPath("userData"), "offline-translation");
+    const root = path.join(this.app.getPath("userData"), "offline-translation");
     return {
-      executable: app.isPackaged
+      executable: this.app.isPackaged
         ? path.join(root, "runtime", "local_translate.exe")
         : path.join(root, "runtime", "local_translate.exe"),
       models: path.join(root, "models"),
-      cache: path.join(app.getPath("userData"), "translation-models")
+      cache: path.join(this.app.getPath("userData"), "translation-models")
     };
   }
 
   ensureProcess() {
     if (this.isAvailable && !this.isAvailable()) throw new Error("Offline translation is not installed.");
-    if (!fs.existsSync(path.join(app.getPath("userData"), "offline-translation", "installed.json"))) throw new Error("Offline translation is not installed.");
+    if (!fs.existsSync(path.join(this.app.getPath("userData"), "offline-translation", "installed.json"))) throw new Error("Offline translation is not installed.");
     if (this.process && !this.process.killed) return this.process;
     const locations = this.paths();
     this.process = spawn(locations.executable, [], {

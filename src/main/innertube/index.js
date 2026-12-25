@@ -7,7 +7,7 @@
  * InnerTubeTransport (innertubeClient.js) is the lean transport layer
  * used directly here for the new endpoints that only need raw request().
  */
-const { InnerTubeClient, parseCookieString } = require("../innertube.legacy");
+const { InnerTubeClient, parseCookieString, mediaKind, trackFromPlaylistPanelRenderer } = require("../innertube.legacy");
 const { WEB, WEB_REMIX } = require("./constants");
 
 // Public YouTube web-client identifier, not a user credential.
@@ -204,7 +204,7 @@ function parseHistoryTrack(renderer) {
     duration: durationFromText(fixedDuration) || durationFromText(textFromRuns(subtitleRuns)),
     artist: [...new Set(artists.map((item) => item.title).filter(Boolean))].join(", "), artists,
     album: albumLinkFromRuns(columns.flatMap((c) => c.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [])),
-    ...lib, historyRemoveToken
+    ...mediaKind(renderer, null, videoId), ...lib, historyRemoveToken
   };
 }
 
@@ -338,7 +338,40 @@ class YouTube {
   accountInfo() { return this._client.accountInfo(); }
   search(query, filter) { return this._client.search(query, filter); }
   searchArtists(query) { return this._client.searchArtists(query); }
-  home(params) { return this._client.home(params); }
+  async musicVideoCounterpart(videoId) {
+    return (await this.musicVideoLink(videoId))?.videoId || null;
+  }
+  async musicVideoLink(videoId, target = "video") {
+    if (!/^[\w-]{11}$/.test(videoId || "")) throw new Error("Invalid video ID");
+    const response = await this._client.request("next", { videoId, isAudioOnly: true, enablePersistentPlaylistPanel: true }, { client: WEB_REMIX, login: true });
+    const pending = [response]; let visited = 0;
+    while (pending.length && visited++ < 50000) {
+      const value = pending.pop(); if (!value || typeof value !== "object") continue;
+      const wrapper = value.playlistPanelVideoWrapperRenderer;
+      if (wrapper) {
+        const primary = wrapper.primaryRenderer?.playlistPanelVideoRenderer;
+        const counterparts = Array.isArray(wrapper.counterpart) ? wrapper.counterpart : [];
+        for (const entry of counterparts) {
+          const other = entry.counterpartRenderer?.playlistPanelVideoRenderer;
+          const forward = primary?.videoId === videoId;
+          if (!forward && other?.videoId !== videoId) continue;
+          const item = forward ? other : primary;
+          const type = item?.navigationEndpoint?.watchEndpoint?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType;
+          const song = target === "song";
+          if (type && type !== (song ? "MUSIC_VIDEO_TYPE_ATV" : "MUSIC_VIDEO_TYPE_OMV")) continue;
+          if (/^[\w-]{11}$/.test(item?.videoId || "") && item.videoId !== videoId) return { videoId: item.videoId,
+            ...(song ? {songTrack:trackFromPlaylistPanelRenderer(item)} : {}),
+            // The playback clock always stores the Song -> Video map.
+            positionMap: require("../../renderer/mvTimeline").fromRaw(entry.segmentMap?.segment, song ? !forward : forward) };
+        }
+      }
+      if (Array.isArray(value)) pending.push(...value); else pending.push(...Object.values(value));
+    }
+    return null;
+  }
+  musicVideoAlbum(id) { return this._client.albumVideoPage(id); }
+  musicVideoMetadata(id) { return this._client.musicVideoMetadata(id); }
+  home(params, browseId, continuation, language) { return this._client.home(params, browseId, continuation, language); }
   explore() { return this._client.explore(); }
   charts() { return this._client.charts(); }
   newReleases() { return this._client.newReleases(); }
@@ -482,7 +515,35 @@ class YouTube {
   }
 
   // ── NEW: Get Transcript (Metrolist: InnerTube.kt → getTranscript()) ──
-  async getTranscript(videoId) {
+  async getMusicLyrics(videoId) {
+    if (!/^[A-Za-z0-9_-]{11}$/.test(String(videoId || ""))) throw new Error("Invalid lyrics video id.");
+    const next = await this._client.request("next", { videoId }, { client: WEB_REMIX, login: true });
+    const ids = lyricsBrowseIdsFromNextResponse(next);
+    // The lyrics tab may belong to the paired recording rather than this cut.
+    let linkedId = next.currentVideoEndpoint?.watchEndpoint?.videoId;
+    if (!linkedId) walk(next, node => {
+      const row = node.playlistPanelVideoRenderer;
+      if (!linkedId && row?.selected) linkedId = row.videoId;
+    });
+    const mobile = { clientName:"ANDROID_MUSIC", clientVersion:"7.21.50", clientId:"21", loginSupported:true,
+      userAgent:"com.google.android.apps.youtube.music/7.21.50 (Linux; U; Android 14; en_US)", osName:"Android", osVersion:"14" };
+    let plain = null;
+    for (const browseId of ids) for (const client of [mobile, WEB_REMIX]) {
+      try {
+        const page = await this._client.request("browse", { browseId }, { client, login:true });
+        let timed=false,hasPlain=false;
+        walk(page,node=>{if(Array.isArray(node.timedLyricsData)&&node.timedLyricsData.length)timed=true;if(node.musicDescriptionShelfRenderer?.description)hasPlain=true;});
+        if (timed || hasPlain) {
+          const linked = { ...page, lyricsVideoId: linkedId || null, lyricsBrowseId: browseId };
+          if (timed) return linked;
+          plain ||= linked;
+        }
+      } catch { /* A client can lack this tab; try the other representation. */ }
+    }
+    return plain;
+  }
+
+  async getTranscript(videoId, { captionsOnly = false } = {}) {
     // Message: { 1: { 1: videoId } }  → 0x0a (field1 LEN) + len + 0x0a (field1 LEN) + len + bytes
     const cleanVideoId = String(videoId || "").trim();
     if (!cleanVideoId) throw new Error("Cannot get transcript without a video id.");
@@ -526,6 +587,7 @@ class YouTube {
       }
     }
 
+    if (captionsOnly) return null;
     for (const browseId of [...new Set(lyricsBrowseIds)]) {
       try {
         return await this._client.request("browse", { browseId }, { client: WEB_REMIX, login: true });

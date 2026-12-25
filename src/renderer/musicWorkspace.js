@@ -165,6 +165,7 @@
         });
       }
       const toolbar = node("div", undefined, "workspace-toolbar");
+      if (o.state.libraryExtensions) { const story = node("button", /^zh/.test(o.state.settings.language) ? "年度回顧卡片" : "Annual story"); story.type = "button"; story.onclick = () => o.state.libraryExtensions.showAnnual(); toolbar.append(story); }
       const add = button("playlist", "add", () => { if (conditions.length >= 12) return; conditions.push({ field: "artist", value: "", op: "min" }); renderConditions(); });
       const check = node("button", t("preview")); check.type = "button"; check.addEventListener("click", () => {
         try { const proposal = build(); proposal.name ||= t("smart"); const tracks = evaluate(proposal); preview.replaceChildren(node("p", `${tracks.length} ${t("matches")}`)); list(preview, tracks.slice(0, 10)); message.textContent = ""; } catch (error) { message.textContent = error.message; }
@@ -228,8 +229,11 @@
       for (const p of ["week", "month", "year"]) { const b = node("button", t(p), "chip"); b.type = "button"; b.classList.toggle("active", period === p); b.setAttribute("aria-pressed", String(period === p)); b.addEventListener("click", () => { period = p; renderReplay(); }); filters.append(b); }
       const advanced = node("div", undefined, "replay-options"); filters.append(advanced);
       const date = node("input"); date.type = "date"; date.value = selectedDate; date.setAttribute("aria-label", t("day")); date.addEventListener("change", () => { if (date.value) { selectedDate = date.value;dateChosen=true; renderReplay(); } }); advanced.append(date);
-      const format = select([["json", "JSON"], ["csv", "CSV"]], exportFormat, () => { exportFormat = format.value; }); format.setAttribute("aria-label", t("export")); advanced.append(format);
-      advanced.append(button("download", "export", () => {
+      const exportGroup = node("div",undefined,"replay-export");
+      exportGroup.setAttribute("role","group"); exportGroup.setAttribute("aria-label", t("export"));
+      advanced.append(exportGroup);
+      const format = select([["json", "JSON"], ["csv", "CSV"]], exportFormat, () => { exportFormat = format.value; }); format.setAttribute("aria-label", t("export")); exportGroup.append(format);
+      exportGroup.append(button("download", "export", () => {
         const cell = value => { let v = String(value ?? ""); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replaceAll('"', '""') + '"'; };
         const content = exportFormat === "json" ? JSON.stringify(result, null, 2) : "song_id,title,artist,listening_seconds,plays\r\n" + result.songs.map(s => [M.id(s.track), s.track.title, M.artist(s.track), s.seconds, s.plays].map(cell).join(",")).join("\r\n");
         const url = URL.createObjectURL(new Blob([content], { type: exportFormat === "json" ? "application/json" : "text/csv;charset=utf-8" })); const a = node("a"); a.href = url; a.download = `Auralane-Replay-${result.from}.${exportFormat}`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);

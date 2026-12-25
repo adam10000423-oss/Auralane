@@ -16,7 +16,7 @@
     const placements = [center, progress, ...["volumeBar", "nowQualityButton", "shareButton", "currentDownloadButton", "lyricWidgetButton", "miniPlayerButton", "sleepButton", "playbackMode", "likeButton", "lyricsButton", "queueButton", "sleepMenu", "shuffleButton", "repeatButton"].map(id => document.getElementById(id)), player.querySelector(".audio-output-control")].map(element => {
       const anchor = document.createComment("player-layout"); element.before(anchor); return { element, anchor };
     });
-    const originalRight = [...right.childNodes]; let enabled = true;
+    const originalRight = [...right.childNodes]; let enabled = true, externalTrigger=null, portalAnchor=null, borrowed=[];
     player.prepend(center); copy.append(progress);
     const volume = document.getElementById("volumeBar"), quality = document.getElementById("nowQualityButton");
     const seek = document.getElementById("seekBar");
@@ -55,8 +55,9 @@
     const sleep = document.getElementById("sleepMenu");
     right.replaceChildren(...primary, volumeButton, moreButton, volumePanel, morePanel);document.body.append(sleep);
     function positionSleep() {
-      if(sleep.classList.contains("hidden")||!enabled)return;
+      if(sleep.classList.contains("hidden")||!enabled&&!externalTrigger)return;
       const anchor=morePanel.getBoundingClientRect(),gap=8,width=Math.min(220,innerWidth-24);
+      Object.assign(sleep.style,{position:"fixed",bottom:"auto",right:"auto"});
       sleep.style.width=width+"px";
       const left=anchor.left-width-gap>=12?anchor.left-width-gap:Math.min(innerWidth-width-12,anchor.right+gap);
       sleep.style.left=Math.max(12,left)+"px";
@@ -65,25 +66,49 @@
     document.getElementById("sleepButton").addEventListener("click",()=>{positionSleep();requestAnimationFrame(positionSleep);});
     function close() {
       volumePanel.hidden = morePanel.hidden = true;
+      if(externalTrigger){
+        externalTrigger.setAttribute("aria-expanded","false");externalTrigger=null;
+        for(const {element,anchor} of borrowed.reverse()){anchor.after(element);anchor.remove();}borrowed=[];
+        portalAnchor?.after(morePanel);portalAnchor?.remove();portalAnchor=null;
+        morePanel.removeAttribute("data-expanded-anchor");morePanel.style.cssText="";
+        if(!enabled)sleep.style.cssText="";
+      }
       volumeButton.setAttribute("aria-expanded", "false"); moreButton.setAttribute("aria-expanded", "false");
       document.getElementById("audioOutputMenu")?.classList.add("hidden");
       o.closeAudioOutput?.();
       sleep.classList.add("hidden");document.getElementById("qualityMenu")?.classList.add("hidden");
     }
-    const inside = target => right.contains(target) || target.closest?.("#qualityMenu,#sleepMenu,#audioOutputMenu");
+    function toggleMore(trigger){
+      const open=externalTrigger===trigger&&!morePanel.hidden;close();if(open)return;
+      externalTrigger=trigger;portalAnchor=document.createComment("player-menu-return");morePanel.before(portalAnchor);document.body.append(morePanel);
+      for(const [element,parent] of [...labels.slice(0,4).map(({button,label})=>[button,label.parentElement]),[quality,qualityRow],[mode,morePanel],[output,morePanel]]){
+        if(morePanel.contains(element))continue;
+        const anchor=document.createComment("player-control-return");element.before(anchor);borrowed.push({element,anchor});parent.prepend(element);
+      }
+      if(sleep.parentElement!==document.body){const anchor=document.createComment("sleep-menu-return");sleep.before(anchor);borrowed.push({element:sleep,anchor});document.body.append(sleep);}
+      refreshLabels();morePanel.hidden=false;morePanel.dataset.expandedAnchor="true";
+      trigger.setAttribute("aria-expanded","true");trigger.setAttribute("aria-controls",morePanel.id);trigger.setAttribute("aria-haspopup","dialog");
+      const rect=trigger.getBoundingClientRect(),width=Math.min(290,innerWidth-24);
+      Object.assign(morePanel.style,{position:"fixed",width:width+"px",bottom:"auto",right:"auto",left:Math.max(12,Math.min(innerWidth-width-12,rect.right-width))+"px",top:"12px"});
+      const height=morePanel.offsetHeight,top=rect.bottom+8+height<=innerHeight-12?rect.bottom+8:rect.top-height-8;
+      morePanel.style.top=Math.max(12,Math.min(innerHeight-height-12,top))+"px";
+    }
+    const inside = target => right.contains(target) || morePanel.contains(target) || externalTrigger?.contains(target) || target.closest?.("#qualityMenu,#sleepMenu,#audioOutputMenu");
     document.addEventListener("pointerdown", event => { if (!inside(event.target)) close(); });
     document.addEventListener("keydown", event => {
       if (event.key !== "Escape") return;
-      const trigger = !morePanel.hidden ? moreButton : !volumePanel.hidden ? volumeButton : null;
+      const trigger = !morePanel.hidden ? externalTrigger||moreButton : !volumePanel.hidden ? volumeButton : null;
+      if(!trigger)return;
+      event.preventDefault();event.stopImmediatePropagation();
       close(); trigger?.focus();
-    });
+    },true);
     document.addEventListener("focusin", event => { if (!inside(event.target)) close(); });
     window.addEventListener("resize", close);
     const refreshLabels = () => { for (const { button, label } of labels) { const text = button.getAttribute("aria-label") || button.title; if (label.textContent !== text) label.textContent = text; label.classList.toggle("disabled", button.disabled); } };
     const observer = new MutationObserver(refreshLabels);
     for (const { button } of labels) observer.observe(button, { attributes: true, attributeFilter: ["aria-label", "title", "disabled"] });
     const narrow = window.matchMedia("(max-width: 680px)"), extra = [];
-    for (const button of [document.getElementById("shuffleButton"), document.getElementById("repeatButton"), primary[2], primary[3], volumeButton]) {
+    for (const button of [document.getElementById("shuffleButton"), document.getElementById("repeatButton"), document.getElementById("lyricsButton"), document.getElementById("queueButton"), volumeButton]) {
       const row = make("div", "compact-menu-row"), label = make("span", "compact-menu-label"); row.append(label); morePanel.append(row); row.hidden = true;
       labels.push({ button, label }); extra.push({ button, row });
       observer.observe(button, { attributes: true, attributeFilter: ["aria-label", "title", "disabled"] });
@@ -91,6 +116,7 @@
     }
     function fit() {
       close();
+      if (o.isExpanded?.()) return;
       if (!enabled) return;
       for (const { button, row } of extra) {
         row.hidden = !narrow.matches;
@@ -101,14 +127,16 @@
         right.prepend(...primary, volumeButton);
       }
       refreshLabels();
+      o.layoutChanged?.();
     }
     narrow.addEventListener("change", fit); fit();
     function refresh() {
+      if (o.isExpanded?.()) { refreshLabels(); volumeState(); return; }
       const next = o.isGlass ? o.isGlass() : true;
       if (next !== enabled) {
         close(); enabled = next; document.body.classList.toggle("compact-player", enabled);
         if (!enabled) {
-          sleep.style.left="";sleep.style.top="";sleep.style.width="";
+          sleep.style.cssText="";
           right.replaceChildren(...originalRight);
           for (const { element, anchor } of placements) anchor.after(element);
         } else {
@@ -120,10 +148,11 @@
         }
       }
       const [more, sound, fidelity] = words[o.language()] || words.en;
-      o.setIconButton(volumeButton, "audio-output", sound); o.setIconButton(moreButton, "more", more);
+      o.setIconButton(volumeButton, "volume-high", sound); o.setIconButton(moreButton, "more", more);
       morePanel.setAttribute("aria-label", more); volumePanel.setAttribute("aria-label", sound); qualityLabel.textContent = fidelity;
       refreshLabels(); volumeState();
+      o.layoutChanged?.();
     }
-    refresh(); return { refresh, close };
+    refresh(); return { refresh, close, fit, toggleMore };
   } };
 })();

@@ -1,0 +1,7 @@
+{
+  "identifier": "youtube-capture",
+  "description": "Official YouTube Music sign-in windows may submit only their public session configuration for native cookie validation.",
+  "windows": ["youtube-auth-*"],
+  "remote": { "urls": ["https://music.youtube.com/*"] },
+  "permissions": ["allow-youtube-capture"]
+}

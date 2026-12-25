@@ -25,7 +25,10 @@
   <link rel="stylesheet" href="interactionPolish.css">
   <link rel="stylesheet" href="lyricColors.css">
   <link rel="stylesheet" href="renderPerformance.css">
+  <link rel="stylesheet" href="musicServices.css">
+  <link rel="stylesheet" href="liquidGlass.css">
   <link rel="stylesheet" href="lyricsCard.css">
+  <link rel="stylesheet" href="playerIcons.css">
 </head>
 <body class="player-empty">
   <div id="mediaBackground" aria-hidden="true"></div>
@@ -78,10 +81,6 @@
 
     <main class="main">
       <header class="topbar">
-        <div class="window-title">
-          <span>Auralane</span>
-          <strong id="globalStatus">Ready</strong>
-        </div>
         <div class="search-box">
           <form id="searchForm" class="search">
             <span class="search-leading" aria-hidden="true">
@@ -127,12 +126,27 @@
             <h1 id="homeGreeting">Home</h1>
             <p id="homeSubtitle">Recommended for this session.</p>
           </div>
-          <button data-load="home" class="secondary" type="button">Refresh</button>
+          <div class="home-actions">
+            <button id="homeRefresh" data-load="home" class="workspace-icon" type="button" aria-label="Refresh"></button>
+            <button id="homeCustomize" class="workspace-icon" type="button" aria-haspopup="dialog" aria-label="Customize Home" hidden></button>
+          </div>
         </div>
         <div id="homeChips" class="chip-row" aria-label="Home filters"></div>
-        <span id="homeStatus" class="status">Loading home...</span>
+        <span id="homeStatus" class="status" role="status" aria-live="polite">Loading home...</span>
         <div id="homeQuickPicks" class="home-section"></div>
         <div id="homeShelves" class="home-shelves"></div>
+        <div id="homeNext" hidden></div>
+        <dialog id="homeLayoutDialog" class="workspace-dialog" aria-labelledby="homeLayoutTitle" data-i18n-skip>
+          <header>
+            <h2 id="homeLayoutTitle"></h2>
+            <button type="button" class="workspace-icon" data-home-close></button>
+          </header>
+          <div class="workspace-dialog-body"></div>
+          <div class="home-layout-actions">
+            <button type="button" data-home-reset></button>
+            <button type="button" class="primary-action" data-home-save></button>
+          </div>
+        </dialog>
         <div id="homeFallbackActions" class="actions-grid hidden">
           <button data-load="explore" type="button">Open explore</button>
           <button data-load="charts" type="button">Open charts</button>
@@ -148,7 +162,7 @@
       <section id="searchView" class="view hidden">
         <div class="section-head">
           <h2>Search</h2>
-          <span id="searchStatus" class="status">Enter a query above.</span>
+          <span id="searchStatus" class="status" role="status" aria-live="polite" aria-atomic="true">Enter a query above.</span>
         </div>
         <div id="searchTabs" class="chip-row search-tabs" aria-label="Search filters"></div>
         <div id="searchFilterBar" class="search-filter-bar" aria-label="Search refinements">
@@ -560,7 +574,7 @@
             </div>
           </div>
         </div>
-        <span id="artistStatus" class="status"></span>
+        <span id="artistStatus" class="status" role="status" aria-live="polite" aria-atomic="true"></span>
         <div id="artistResults" class="artist-results"></div>
       </section>
 
@@ -613,6 +627,7 @@
         <div class="collection-toolbar">
           <div id="likedFilters" class="collection-filter-row chip-row" aria-label="Liked songs filters">
             <button class="chip active" data-liked-filter="all" type="button">All</button>
+            <button class="chip" data-liked-filter="video" data-i18n-skip type="button">Video</button>
             <button class="chip" data-liked-filter="downloaded" type="button">Downloaded</button>
           </div>
           <div class="collection-controls">
@@ -669,7 +684,7 @@
         <div class="library-hero">
           <div>
             <span class="eyebrow">Library</span>
-            <h1>Your Library</h1>
+            <h1 data-i18n="nav.library">Library</h1>
             <p id="libraryStatus">Loading your saved music.</p>
           </div>
           <button data-load="library-refresh" class="secondary" type="button">Refresh</button>
@@ -911,6 +926,7 @@
               <option value="paxsenix">Paxsenix</option>
               <option value="lyricsplus">LyricsPlus</option>
               <option value="youtube-transcript">YouTube transcript</option>
+              <option value="youtube-music">YouTube Music</option>
               <option value="lyrics-ovh">Lyrics.ovh</option>
               <option value="lrc-red">lrc.red</option>
               <option value="binilyrics">BiniLyrics</option>
@@ -951,6 +967,10 @@
                 <label><input id="settingsLyricsProviderTranscript" type="checkbox"> YouTube transcript</label>
               </div>
             </div>
+            <label class="settings-field" data-i18n-skip>
+              <span><strong id="mvWordPriorityLabel">Prefer word-synced video lyrics</strong></span>
+              <input id="settingsMvWordPriority" type="checkbox">
+            </label>
             <label class="settings-field">
               <span>
                 <strong>Translation language</strong>
@@ -1014,10 +1034,14 @@
               <span><strong id="settingsSmartQueueLabel" data-i18n-skip>Autoplay recommendations</strong></span>
               <input id="settingsSmartQueue" type="checkbox">
             </label>
+            <label class="settings-field inline-field" data-i18n-skip>
+              <span><strong id="settingsBestPartLabel">Show Best part on artwork</strong></span>
+              <input id="settingsBestPart" type="checkbox" checked>
+            </label>
             <label class="settings-field inline-field">
               <span>
                 <strong>Web fallback</strong>
-                <small>Optional signed-in fallback; never used for guest playback</small>
+                <small>Use the official web player if direct audio fails; the site may require verification.</small>
               </span>
               <input id="settingsWebFallback" type="checkbox">
             </label>
@@ -1366,6 +1390,7 @@
             <div id="lyricsVersionMenu" class="lyrics-version-menu hidden" role="menu"></div>
           </div>
           <div class="lyrics-quick-actions">
+            <button id="lyricsQuickTranslateButton" class="lyrics-tool icon-only" type="button" aria-label="Translate lyrics" title="Translate lyrics" aria-pressed="false" disabled></button>
             <details id="lyricsQuickSettings" class="lyrics-quick-settings">
               <summary class="lyrics-tool">Display</summary>
               <div class="lyrics-quick-drawer">
@@ -1378,7 +1403,7 @@
             </details>
             <button id="lyricsQuickReloadButton" class="lyrics-quick-reload secondary icon-only" type="button" aria-label="Reload lyrics" title="Reload lyrics" disabled></button>
           </div>
-          <div class="lyrics-quick-offset" aria-label="Lyrics timing adjustment">
+          <div class="lyrics-quick-offset" role="group" aria-label="Lyrics timing adjustment" data-untimed>
             <button id="lyricsOffsetMinus" class="lyrics-tool" type="button" aria-label="Delay lyrics by 500 milliseconds" title="Delay lyrics by 500ms" disabled>-500</button>
             <span id="lyricsOffsetValue">0ms</span>
             <button id="lyricsOffsetPlus" class="lyrics-tool" type="button" aria-label="Advance lyrics by 500 milliseconds" title="Advance lyrics by 500ms" disabled>+500</button>
@@ -1648,6 +1673,7 @@
     <button data-more-action="playlist" type="button">Add to playlist</button>
     <button data-more-action="remove-queue" type="button">Remove from queue</button>
     <button data-more-action="versions" type="button">Other versions</button>
+    <button data-more-action="best-part" type="button">Best part</button>
     <button data-more-action="remove-history" type="button">Remove from history</button>
     <button data-more-action="remove-playlist" type="button">Remove from this playlist</button>
   </div>
@@ -1750,6 +1776,19 @@
   <script src="languagePicker.js"></script>
   <script src="languageCatalog.js"></script>
   <script src="lyricsCard.js"></script>
+  <script src="player-icons.generated.js"></script>
+  <link rel="stylesheet" href="playbackSurfaces.css">
+  <div id="actionNotice" class="action-notice" hidden>
+    <span role="status" aria-live="polite" aria-atomic="true"></span>
+    <button type="button" class="icon-only" aria-label="Close" hidden></button>
+  </div>
+  <script src="categoryCovers.js"></script>
+  <script src="outputRoute.js"></script>
+  <script src="bestPart.js"></script>
+  <script src="lyricSelections.js"></script>
+  <script src="mvLyrics.js"></script>
+  <script src="homeFeed.js"></script>
+  <script src="playerArtwork.js"></script>
   <script src="app.js"></script>
   <script src="listeningTools.js"></script>
   <script src="sourceTools.js"></script>
@@ -1768,12 +1807,30 @@
   <script src="lyricColors.js"></script>
   <script src="queueRenderer.js"></script>
   <script src="lyricFill.js"></script>
+  <script src="liquidGlass.js"></script>
   <script src="workspacePolish.js"></script>
   <script src="interactionPolish.js"></script>
   <script src="startupUpdate.js"></script>
   <script src="compactPlayer.js"></script>
+  <link rel="stylesheet" href="expandedPlayer.css">
+  <script src="expandedPlayer.js"></script>
   <script src="audio-tools.generated.js"></script>
   <script src="automix.js"></script>
+  <script src="automix-audio.generated.js"></script>
+  <script src="automixDecks.js"></script>
+  <script src="automixPlanner.js"></script>
+  <script src="automixModels.js"></script>
+  <link rel="stylesheet" href="musicVideo.css">
+  <script src="mvTimeline.js"></script>
+  <script src="musicVideo.js"></script>
+  <link rel="stylesheet" href="libraryExtensions.css">
+  <link rel="stylesheet" href="formSurfaces.css">
+  <link rel="stylesheet" href="homeFeed.css">
+  <script src="libraryExtensions.js"></script>
+  <script src="undoActions.js"></script>
+  <script src="musicServices.js"></script>
+  <script src="servicePlayback.js"></script>
+  <script src="nativeOutput.js"></script>
   <script src="onlineTogetherTools.js"></script>
   <script src="featureHost.js"></script>
   <script src="playback-diagnostics-model.js"></script>

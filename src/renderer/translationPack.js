@@ -15,7 +15,7 @@
     status.setAttribute("role", "status"); label.append(title, status);
     const controls = document.createElement("div"); controls.className = "offline-translation-controls";
     const progress = document.createElement("progress"); progress.max = 1; progress.hidden = true;
-    const action = document.createElement("button"); action.type = "button"; action.className = "icon-button";
+    const action = document.createElement("button"); action.type = "button"; action.className = "icon-button workspace-icon";
     controls.append(progress, action); row.append(label, controls); parent.after(row);
     let value = null, busy = false, failed = false;
     const text = () => words[language()] || words.en;

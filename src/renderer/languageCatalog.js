@@ -20,8 +20,9 @@
       const cacheKey=`auralane:ui-translation:v1:${code}`;
       let cached={};try{cached=JSON.parse(localStorage.getItem(cacheKey)||"{}");}catch{}
       core[code]||={};component[code]||={};
-      const all=[...new Set([...Object.values(core.en),...Object.keys(component.en)])];
-      const apply=()=>{for(const [key,value]of Object.entries(core.en))if(cached[value])core[code][key]=cached[value];for(const key of Object.keys(component.en))if(cached[key])component[code][key]=cached[key];onBatch();};apply();
+      const phrases=[...Object.keys(component.en),...(root.AuralaneHome?.strings||[]),...(root.AuralaneLanguagePicker?.strings||[])];
+      const all=[...new Set([...Object.values(core.en),...phrases])];
+      const apply=()=>{for(const [key,value]of Object.entries(core.en))if(cached[value])core[code][key]=cached[value];for(const key of phrases)if(cached[key])component[code][key]=cached[key];onBatch();};apply();
       const missing=all.filter(text=>!cached[text]);let cursor=0;
       async function worker(){while(cursor<missing.length){const batch=missing.slice(cursor,cursor+=24);try{const result=await root.metro.translateLyrics(batch.map(text=>({text})),{targetLanguage:code,sourceLanguage:"en"});for(let i=0;i<batch.length;i++){const value=result.lines?.[i]?.text,tokens=batch[i].match(/\{[^}]+\}/g)||[];if(typeof value==="string"&&value&&value!==batch[i]&&tokens.every(token=>value.includes(token)))cached[batch[i]]=value;}localStorage.setItem(cacheKey,JSON.stringify(cached));apply();}catch{return;}}}
       await Promise.all([worker(),worker()]);

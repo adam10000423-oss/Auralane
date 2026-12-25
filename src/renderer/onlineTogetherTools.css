@@ -17,7 +17,7 @@
 .online-room-dialog :is(input, button) { font: inherit; box-sizing: border-box; min-height: 38px; min-width: 0; border-radius: 6px; }
 .online-room-dialog input { width: 100%; padding: 8px 10px; border: 1px solid var(--line-soft, #ffffff24); background: var(--surface-2, #242429); color: inherit; }
 .online-room-dialog button { cursor: pointer; }
-.online-room-dialog button.primary { border: 0; color: #fff; background: rgb(var(--theme-color, 56 149 145)); box-shadow: none; }
+.online-room-dialog button.primary { border: 0; color: var(--on-accent,#fff); background: rgb(var(--theme-color, 56 149 145)); box-shadow: none; }
 .online-room-status { min-height: 20px; margin: 12px 0; color: var(--muted, #b4b1b8); overflow-wrap: anywhere; }
 .online-room-status:empty { min-height: 0; margin: 16px 0; }
 .online-room-divider { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; margin-top: 16px; padding-top: 18px; border-top: 1px solid var(--line-soft, #ffffff24); }

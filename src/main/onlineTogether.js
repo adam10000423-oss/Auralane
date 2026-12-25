@@ -17,7 +17,7 @@ function createOnlineTogether({ url = "", allowLocal = false, fetchImpl = fetch,
   const epoch = Date.now() - performance.now(), now = () => epoch + performance.now();
   const pingSamples = new Set();
   function status() {
-    return { configured: !!base, serverUrl: base, enabled: !!membership, connected, code: snapshot?.code || "", capabilities:["member-permissions"],
+    return { configured: !!base, serverUrl: base, enabled: !!membership, connected, code: snapshot?.code || "", capabilities:["member-permissions","sequence-guard"],
       memberId: membership?.memberId || "", host: !!membership?.host,
       state: snapshot ? { ...structuredClone(snapshot), targetPosition: position(snapshot, now() + offset),
         startsIn: Math.max(0, snapshot.playback.anchoredAt - (now() + offset)), clientTime: now() } : null };
@@ -140,23 +140,25 @@ function createOnlineTogether({ url = "", allowLocal = false, fetchImpl = fetch,
   }
   function command(input) {
     const version = generation;
+    const expectedSeq=input.expectedSeq??snapshot?.seq;
     const work = commands.catch(() => {}).then(async () => {
       if (!membership) throw fault("NOT_IN_ROOM");
       if (!membership.host && ["queue", "playback", "permissions"].includes(input.type)) throw fault("HOST_ONLY");
       if (!["queue", "playback"].includes(input.type) && snapshot?.permissionsVersion !== 1) throw fault("SERVER_UPDATE_REQUIRED");
       if (!connected || version !== generation) throw fault("RECONNECTING");
       const token = membership.token, code = snapshot.code;
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < 5; attempt++) {
         try {
           const value = await request(`/v1/rooms/${code}/command`, { method: "POST", token,
-            body: { ...input, expectedSeq: snapshot.seq } });
+            body: { ...input, expectedSeq: attempt===0?expectedSeq:snapshot.seq } });
           if (version !== generation) throw fault("CANCELLED");
           accept(value); return status();
         } catch (error) {
-          if (error.code !== "STALE_STATE" || attempt) throw fault(error.code || "CONNECTION_FAILED");
+          if (error.code !== "STALE_STATE" || attempt === 4) throw fault(error.code || "CONNECTION_FAILED");
           const value = await request(`/v1/rooms/${code}/state`, { token });
           if (version !== generation) throw fault("CANCELLED"); accept(value);
           if (["queue", "playback"].includes(input.type)) throw fault("STALE_STATE", 409);
+          await new Promise(resolve => setTimeout(resolve, 15 * (attempt + 1)));
         }
       }
     });
@@ -170,7 +172,7 @@ function createOnlineTogether({ url = "", allowLocal = false, fetchImpl = fetch,
       if (Object.hasOwn(payload, "type") || Object.hasOwn(payload, "expectedSeq")) throw fault("INVALID_COMMAND");
       return command({ ...payload, type: action });
     },
-    publish: value => command({ type: "queue", tracks: tracks(value) }),
+    publish: (value,expectedSeq) => command({ type: "queue", tracks: tracks(value),...(expectedSeq!==undefined?{expectedSeq}:{}) }),
     playback: value => {
       const duration = value.index >= 0 ? snapshot?.queue[value.index]?.duration || 86400 : 0;
       const lead = value.playing ? 0.35 + Math.min(bestRtt / 2, 500) / 1000 : 0;

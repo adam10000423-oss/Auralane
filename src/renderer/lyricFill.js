@@ -12,10 +12,17 @@
   }
   function reset(word, progress = "0%") {
     const overlay = surface(word);
-    if (overlay) overlay.style.clipPath = clip(word, parseFloat(progress) || 0);
+    if (overlay) {
+      overlay.style.clipPath = clip(word, parseFloat(progress) || 0);
+      overlay.style.maskImage = "none";
+      overlay.style.width = ""; overlay.style.left = ""; overlay.style.right = "";
+      overlay.style.willChange = "";
+      if (word._fillGlyph) word._fillGlyph.style.willChange = "";
+    }
     word.classList.toggle("lyric-fill-complete", parseFloat(progress) >= 100);
     word.style.setProperty("--lyric-fill-progress", progress);
-    word._fillAnimation?.cancel(); word._fillAnimation = null; live.delete(word);
+    word._fillAnimation?.cancel(); word._fillAnimation = null;
+    word._fillCounterAnimation?.cancel(); word._fillCounterAnimation = null; live.delete(word);
   }
   function update(word, now, audio, playing) {
     for (const previous of live) if (!previous.isConnected) reset(previous);
@@ -36,30 +43,52 @@
     let animation = word._fillAnimation;
     if (!animation) {
       word.style.setProperty("--lyric-fill-progress", `${time / duration * 100}%`);
-      overlay.style.clipPath = clip(word, time / duration * 100);
-      // Animate a native clipping property over solid text, not a custom
-      // property inside transparent background-clipped glyphs.
-      animation = overlay.animate([{ clipPath: clip(word, 0) }, { clipPath: clip(word, 100) }], { duration, easing: "linear", fill: "both" });
+      const rtl = word.closest("[dir]")?.getAttribute("dir") === "rtl";
+      let glyph = word._fillGlyph || overlay.querySelector(".lyric-fill-glyph");
+      if (!glyph) {
+        glyph = word._fillGlyph = document.createElement("span");
+        glyph.className = "lyric-fill-glyph";
+        glyph.append(...overlay.childNodes); overlay.append(glyph);
+      }
+      word._fillGlyph = glyph; glyph.style.display = "block";
+      // Rasterize the feather once. Opposite compositor transforms keep the glyph
+      // stationary while its reveal window moves; mask-position never animates.
+      const feather = "clamp(10px, .8em, 36px)";
+      overlay.style.width = `calc(100% + ${feather})`;
+      overlay.style.left = rtl ? "auto" : "0px"; overlay.style.right = rtl ? "0px" : "auto";
+      overlay.style.maskImage = `linear-gradient(to ${rtl ? "left" : "right"}, #000 calc(100% - ${feather}), transparent 100%)`;
+      overlay.style.maskSize = "100% 100%";
+      overlay.style.maskRepeat = "no-repeat";
+      overlay.style.maskPosition = "0px 0px";
+      overlay.style.clipPath = "none";
+      overlay.style.willChange = glyph.style.willChange = "transform";
+      glyph.style.textAlign = rtl ? "right" : "left";
+      const timing = { duration, easing: "linear", fill: "both" };
+      animation = overlay.animate([{ transform: `translateX(${rtl ? "" : "-"}100%)` }, { transform: "translateX(0%)" }], timing);
+      word._fillCounterAnimation = glyph.animate([{ transform: `translateX(${rtl ? "-" : ""}100%)` }, { transform: "translateX(0%)" }], timing);
+      word._fillCounterAnimation.id = "auralane-word-counter";
       animation.id = "auralane-word-fill";
       word._fillAnimation = animation; live.add(word);
-      animation.currentTime = time;
+      animation.currentTime = word._fillCounterAnimation.currentTime = time;
       animation.onfinish = () => {
-        if (word._fillAnimation === animation) {
-          word.style.setProperty("--lyric-fill-progress", "100%");
-          word.classList.add("lyric-fill-complete");
+        if (word._fillAnimation === animation && Number(animation.currentTime)>=duration) {
+          reset(word,"100%");
         }
       };
     }
     const rate = Number(audio?.playbackRate) || 1;
-    if (animation.playbackRate !== rate) animation.updatePlaybackRate(rate);
-    // Audio remains authoritative, including stalls, seeking and rate changes.
-    if (Math.abs(Number(animation.currentTime) - time) > 45) animation.currentTime = time;
-    if (playing && !audio?.paused && !audio?.seeking && (audio?.readyState ?? 4) >= 3) {
-      if (animation.playState !== "running") animation.play();
-    } else if (animation.playState !== "paused") { animation.pause(); animation.currentTime = time; }
+    for (const moving of [animation, word._fillCounterAnimation]) {
+      if (moving.playbackRate !== rate) moving.updatePlaybackRate(rate);
+      // Audio remains authoritative, including stalls, seeking and rate changes.
+      if (Math.abs(Number(moving.currentTime) - time) > 45) moving.currentTime = time;
+      if (playing && !audio?.paused && !audio?.seeking && (audio?.readyState ?? 4) >= 3) {
+        if (moving.playState !== "running") moving.play();
+      } else if (moving.playState !== "paused") { moving.pause(); moving.currentTime = time; }
+    }
   }
-  function pause() { for (const word of live) { if (!word.isConnected) reset(word); else word._fillAnimation?.pause(); } }
+  function pauseWord(word) { if (!word.isConnected) reset(word); else for(const animation of [word._fillAnimation, word._fillCounterAnimation])if(animation?.playState==="running")animation.pause(); }
+  function pause() { for (const word of live) pauseWord(word); }
   function clear() { for (const word of [...live]) reset(word); }
   document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
-  root.AuralaneLyricFill = { update, reset, pause, clear };
+  root.AuralaneLyricFill = { update, reset, pauseWord, pause, clear };
 })(globalThis);

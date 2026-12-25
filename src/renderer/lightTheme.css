@@ -2,6 +2,7 @@
 html[data-color-scheme="light"] body {
   --ink: #191b20;
   --muted: #535966;
+  --status-error: #b4233a;
   --subtle: #656b77;
   --text: var(--ink);
   --text-primary: var(--ink);
@@ -123,7 +124,7 @@ html[data-color-scheme="light"] :is(
   .lyrics-version-menu button.active, .recognition-source-option.active,
   .settings-category-nav button.active, .workspace-settings-tabs button[aria-pressed="true"]
 ) {
-  color: var(--accent) !important;
+  color: rgb(var(--readable-accent,var(--theme-color))) !important;
   background: color-mix(in srgb, var(--accent) 10%, var(--surface)) !important;
   border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
 }
@@ -134,6 +135,7 @@ html[data-color-scheme="light"] :is(
 html[data-color-scheme="light"] .queue-row-actions {
   background: rgb(247 248 251 / 97%); box-shadow: 0 3px 12px rgb(40 55 75 / 12%);
 }
+html[data-color-scheme="light"] :is(.quality-badge,.new-badge,.quality-button){color:rgb(var(--readable-accent,var(--theme-color)))!important}
 html[data-color-scheme="light"] :is(.row-like.liked,#likeButton.liked) {
   color: #bf294a !important; background: #fce8ee !important; border-color: #efbcc8;
 }

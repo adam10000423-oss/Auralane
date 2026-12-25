@@ -8,7 +8,8 @@ const labels = Object.freeze({
   binilyrics: "BiniLyrics",
   unison: "Unison",
   "betterlyrics-portato": "BetterLyrics Portato",
-  genius: "Genius"
+  genius: "Genius",
+  lyprio: "Lyprio"
 });
 const providerIds = Object.freeze(Object.keys(labels));
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -201,7 +202,9 @@ function matchState(item, context, fail, isrcLookup = false) {
     if (context.allowUnverifiedMetadata) return { title: title || null, artist: artist || null, duration, isrc: code, match: "query", durationVerified: false };
     throw fail("MATCH_UNVERIFIABLE", "Provider omitted required recording metadata");
   }
+  const video = item.youtubeVideoId || item.videoId;
   return { title: title || null, artist: artist || null, duration, isrc: code,
+    ...(/^[\w-]{11}$/.test(video || "") ? {linkedVideoId:video} : {}),
     match: isrcLookup ? "isrc" : "metadata", durationVerified: Boolean(duration && context.duration) };
 }
 
@@ -243,6 +246,8 @@ function geniusText(html, fail) {
   return raw;
 }
 
+// BiniLyrics and lrc.red can point to the same TTML for one MV search.
+const mvDocuments = new Map();
 async function query(provider, input = {}, options = {}) {
   const fail = (code, message, details) => new LyricsProviderError(code, provider, message, details);
   if (!providerIds.includes(provider)) throw fail("INVALID_PROVIDER", "Unknown lyrics provider");
@@ -269,6 +274,14 @@ async function query(provider, input = {}, options = {}) {
   const fetcher = options.fetch || globalThis.fetch;
   if (typeof fetcher !== "function") throw fail("INVALID_OPTIONS", "A fetch implementation is required");
   if (options.signal?.aborted) throw fail("ABORTED", "Lyrics query cancelled");
+  if(provider === "lyprio"){
+    try{
+      const value=await require("./lyprio").query({...context,videoId:input.videoId},{fetch:fetcher,signal:options.signal,timeoutMs,env:options.env});
+      const payload=lyricPayload(value.rawLyrics,fail);
+      const metadata=matchState({title:value.title||context.title,artist:value.artist||context.artist,duration:payload.duration},context,fail);
+      return {...value,rawLyrics:payload.rawLyrics,metadata:{...value.metadata,...metadata,format:payload.format,synced:payload.synced}};
+    }catch(error){if(error instanceof LyricsProviderError)throw error;throw fail(error.code||"NETWORK_ERROR",error.code==="CONFIG_REQUIRED"?"Lyprio requires an authorized endpoint and signing key.":`Lyprio: ${error.code||"request failed"}`);}
+  }
   const controller = new AbortController();
   let timedOut = false;
   let requests = 0;
@@ -334,6 +347,19 @@ async function query(provider, input = {}, options = {}) {
         throw fail("INVALID_RESPONSE", "Provider returned invalid JSON");
       }
     };
+    if (!json && options.mvRound && /^https:\/\/lrc\.red\/s\/[A-Z0-9]+\.ttml$/.test(url)) {
+      const key = options.mvRound + ":" + url;
+      let document = mvDocuments.get(key);
+      if (!document) {
+        if (mvDocuments.size >= 8) mvDocuments.delete(mvDocuments.keys().next().value);
+        document = work();
+        mvDocuments.set(key, document);
+        const expire = () => { if (mvDocuments.get(key) === document) mvDocuments.delete(key); };
+        document.catch(expire);
+        setTimeout(expire, 12000).unref?.();
+      }
+      return Promise.race([document, aborted]);
+    }
     return Promise.race([work(), aborted]);
   }
 

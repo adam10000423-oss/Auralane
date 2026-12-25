@@ -4,7 +4,7 @@ const source=fs.readFileSync(path.join(__dirname,'../src/renderer/app.js'),'utf8
 function declaration(name){const start=source.search(new RegExp(`(?:async )?function ${name}\\(`)),tail=source.slice(start),end=tail.slice(1).search(/\n(?:async )?function /);return tail.slice(0,end+1);}
 test('source picker accepts search results while current lyrics is null',()=>{
   const scope={state:{lyrics:null,lyricsSearchCandidates:[{provider:'Provider',lines:[{time:1,text:'Lyrics'}]}]},els:{lyricsVersionButton:{},lyricsVersionMenu:{}},escapeText:String,candidateQualityLabel:()=>"line synced",parseLocalLyricsText:()=>[]};vm.createContext(scope);
-  for(const name of ['lyricsCandidateKey','lyricsContentKey','lyricsVersionsForSwitcher','renderLyricsVersionSwitcher'])vm.runInContext(declaration(name),scope);
+  for(const name of ['lyricsCandidateKey','lyricsContentKey','lyricsVersionsForSwitcher','lyricVersionSource','renderLyricsVersionSwitcher'])vm.runInContext(declaration(name),scope);
   assert.equal(scope.lyricsContentKey(null),'');assert.equal(scope.lyricsCandidateKey(null),'');scope.renderLyricsVersionSwitcher();assert.match(scope.els.lyricsVersionMenu.innerHTML,/Provider/);
 });
 test('lyric cards export a fresh PNG without drawing cross-origin artwork',async()=>{

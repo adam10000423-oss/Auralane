@@ -21,7 +21,15 @@ Auralane brings YouTube Music and local tracks together in one desktop player. B
 
 ## Windows 1.2.0
 
-The Windows installer is named **Auralane Tauri Preview**. It runs the main window in Tauri and WebView2, with a separate profile and update channel. Install it alongside Electron 1.1.0 and sign in again. The installer does not migrate your accounts, settings or downloads.
+The Windows installer is named **Auralane Tauri Preview**. It runs the main window in Tauri and WebView2, with a separate profile and update channel. [Install 1.2.0 directly](https://github.com/adam10000423-oss/Auralane/releases/tag/tauri-v1.2.0) for a fresh start. The standalone installer does not import Electron data.
+
+### Upgrading from Windows 1.1.0
+
+1. Use the installed Electron player's update check to install [1.1.1](https://github.com/adam10000423-oss/Auralane/releases/tag/1.1.1). After it restarts, close any open Tauri player and accept the 1.2.0 upgrade.
+2. The bridge verifies the installer and copies compatible settings, the active background, accessible downloads, the queue, playback position and up to 200 cached lyrics. Leave enough free space for a second copy. Existing Tauri data takes priority. Keep the original profile until you have verified the results.
+3. Finish setup and sign in again in **Auralane Tauri Preview**. Select **Show backup** in the bridge, then **Settings → Library & Sync → Restore backup** in Tauri. Select the private `Auralane-backup.json` to restore lyric edits, offsets, local playlists and history. This step replaces matching browser entries. Export a Tauri backup first if you already use that version.
+
+Windows 1.1.0 安裝版請先在程式內更新至 1.1.1，重新開啟後確認升級至 1.2.0。安裝完成後請重新登入原帳號，並在過渡版選「顯示備份檔」。於新版「設定 → 音樂庫與同步 → 恢復備份」選取該檔案，帶入手動歌詞、時間微調、本機歌單與紀錄。確認資料前請保留舊版。
 
 - **Home and queue:** drag shelves into your preferred order. Play Next and Add to Queue keep repeated requests as separate entries, so you can move or remove one copy at a time.
 - **Song and Video:** switch sources without opening a separate video window. The expanded player can show lyrics or the queue alongside the video. Video captions, lyric choices and timing are handled separately from the recording.
@@ -49,14 +57,14 @@ For the new Windows player, use the [1.2.0 installer](https://github.com/adam100
 
 | Platform | Package | Notes |
 | --- | --- | --- |
-| Windows | [Installer (`Setup.exe`)](https://github.com/adam10000423-oss/Auralane/releases/latest) | Recommended. Supports automatic updates. |
-| Windows | [Portable (`.exe`)](https://github.com/adam10000423-oss/Auralane/releases/latest) | Runs without installation. |
-| macOS Apple silicon | [DMG / ZIP](https://github.com/adam10000423-oss/Auralane/releases/latest) | For M-series Macs. |
-| macOS Intel | [DMG / ZIP](https://github.com/adam10000423-oss/Auralane/releases/latest) | For Intel Macs. |
+| Windows | [Installer (`Setup.exe`)](https://github.com/adam10000423-oss/Auralane/releases/tag/v1.1.0) | Legacy Electron edition. |
+| Windows | [Portable (`.exe`)](https://github.com/adam10000423-oss/Auralane/releases/tag/v1.1.0) | Runs without installation. |
+| macOS Apple silicon | [DMG / ZIP](https://github.com/adam10000423-oss/Auralane/releases/tag/v1.1.0) | For M-series Macs. |
+| macOS Intel | [DMG / ZIP](https://github.com/adam10000423-oss/Auralane/releases/tag/v1.1.0) | For Intel Macs. |
 
 ### Which file should I download?
 
-Open the [latest release](https://github.com/adam10000423-oss/Auralane/releases/latest), then choose the file that matches your device:
+Open the [Electron 1.1.0 release](https://github.com/adam10000423-oss/Auralane/releases/tag/v1.1.0), then choose the file that matches your device:
 
 | Your device | Download this file | When to choose it |
 | --- | --- | --- |
@@ -71,7 +79,7 @@ To identify a Mac, open **Apple menu > About This Mac**. A value such as **Apple
 
 On Windows, open **Settings > System > About > System type**. The current Windows release is for **x64-based systems**; Windows on ARM is not currently provided as a native build.
 
-Unsigned macOS builds may require using **Open** from Finder's context menu on first launch. Release files and checksums are published on the [latest release page](https://github.com/adam10000423-oss/Auralane/releases/latest).
+Unsigned macOS builds may require using **Open** from Finder's context menu on first launch. Release files and checksums are published on the [Electron 1.1.0 release page](https://github.com/adam10000423-oss/Auralane/releases/tag/v1.1.0).
 
 ## Screenshots
 

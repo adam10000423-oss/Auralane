@@ -43,7 +43,7 @@ pub fn install_tray(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Er
     let previous = MenuItem::with_id(app, "previous", "Previous", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &play, &previous, &next, &quit])?;
-    let mut tray = TrayIconBuilder::with_id("auralane").tooltip("Auralane Tauri Preview").menu(&menu)
+    let mut tray = TrayIconBuilder::with_id("auralane").tooltip("Auralane").menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "quit" => { app.state::<Runtime>().shutting_down.store(true, Ordering::SeqCst); app.exit(0); }
             "open" => show_main(app),

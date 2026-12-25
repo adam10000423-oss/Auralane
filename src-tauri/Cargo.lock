@@ -228,8 +228,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
-name = "auralane-tauri-preview"
-version = "1.2.0"
+name = "auralane-player"
+version = "1.2.1"
 dependencies = [
  "arboard",
  "base64 0.22.1",

@@ -49,7 +49,7 @@ async function launchFixture({ video = process.argv.includes("--video"), dj = fa
   }
   if (beforeLaunch) await beforeLaunch(directory);
   let errors = "";
-  const child = spawn(path.resolve(__dirname, "../src-tauri/target/debug/auralane-tauri-preview.exe"), [], {
+  const child = spawn(path.resolve(__dirname, "../src-tauri/target/debug/auralane-player.exe"), [], {
     cwd: path.resolve(__dirname, ".."), env: { ...process.env, AURALANE_TAURI_TEST_DATA: directory,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1` }, stdio: captureErrors ? ["ignore", "ignore", "pipe"] : "ignore"
   });

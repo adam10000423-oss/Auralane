@@ -184,8 +184,8 @@ impl Store {
         let path = directory.join("preview-state.json");
         let value = if path.exists() {
             let bytes = fs::read(&path).map_err(|e| e.to_string())?;
-            let value: Value = serde_json::from_slice(&bytes).map_err(|e| format!("Preview state is invalid (not overwritten): {e}"))?;
-            if !value.is_object() { return Err("Preview state must be an object".into()); }
+            let value: Value = serde_json::from_slice(&bytes).map_err(|e| format!("Auralane state is invalid (not overwritten): {e}"))?;
+            if !value.is_object() { return Err("Auralane state must be an object".into()); }
             value
         } else { json!({"queue":[],"preferences":{},"lyrics":{},"session":null}) };
         Ok(Self { path, value })
@@ -195,7 +195,7 @@ impl Store {
         let mut next = self.value.clone();
         next[key] = value.clone();
         let bytes = serde_json::to_vec(&next).map_err(|e| e.to_string())?;
-        if bytes.len() > 16 * 1024 * 1024 { return Err("Preview state exceeds 16 MB".into()); }
+        if bytes.len() > 16 * 1024 * 1024 { return Err("Auralane state exceeds 16 MB".into()); }
         let temporary = self.path.with_extension("tmp");
         {
             use std::io::Write;
@@ -271,7 +271,7 @@ async fn dispatch(window: WebviewWindow, runtime: tauri::State<'_, Runtime>, cha
     let app = window.app_handle();
     if !["main", "mini", "lyrics"].contains(&window.label()) { return Err("Window not authorized".into()); }
     let origin = window.url().map_err(|e| e.to_string())?.origin().ascii_serialization();
-    if !["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"].contains(&origin.as_str()) { return Err("Remote content cannot invoke preview commands".into()); }
+    if !["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"].contains(&origin.as_str()) { return Err("Remote content cannot invoke desktop commands".into()); }
     let payload_limit = if channel == "music:recognize" { 16 } else { 2 } * 1024 * 1024;
     if channel.len() > 80 || serde_json::to_vec(&args).map_err(|e| e.to_string())?.len() > payload_limit {
         return Err("IPC payload too large".into());
@@ -280,6 +280,17 @@ async fn dispatch(window: WebviewWindow, runtime: tauri::State<'_, Runtime>, cha
     let auxiliary_allowed = ["app:close-window", "app:copy-text", "app:set-titlebar-theme", "mini:ready", "mini:status", "mini:command", "mini:set-always-on-top", "mini:drag-start", "mini:drag-move", "mini:drag-end", "mini:show-main", "mini:close", "lyric:ready", "lyric:status", "lyric:move-top", "lyric:ignore-mouse", "lyric:toggle"];
     if window.label() != "main" && !auxiliary_allowed.contains(&channel.as_str()) { return Err("Command restricted to main window".into()); }
     match channel.as_str() {
+        "migration:pending" => {
+            let file = data_directory(app)?.join("pending-electron.json");
+            if !file.exists() { return Ok(Value::Null); }
+            let meta = fs::symlink_metadata(&file).map_err(|e| e.to_string())?;
+            if !meta.is_file() || meta.len() > 64 * 1024 * 1024 { return Err("Invalid migration file".into()); }
+            serde_json::from_slice(&fs::read(file).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+        }
+        "migration:complete" => {
+            fs::remove_file(data_directory(app)?.join("pending-electron.json")).map_err(|e| e.to_string())?;
+            Ok(json!(true))
+        }
         "auth:status" => {
             auth::open(app, &auth::active_id(&runtime), false)?;
             let saved = runtime.store.lock().unwrap().value["profiles"].as_array().is_some_and(|profiles| !profiles.is_empty());
@@ -376,7 +387,7 @@ async fn dispatch(window: WebviewWindow, runtime: tauri::State<'_, Runtime>, cha
             let mut cache = store.value["lyrics"].as_object().cloned().unwrap_or_default();
             if channel == "lyrics:cache-save" {
                 let id = payload["trackId"].as_str().ok_or("Invalid track ID")?;
-                if cache.len() >= 200 && !cache.contains_key(id) { return Err("Preview lyric cache is full".into()); }
+                if cache.len() >= 200 && !cache.contains_key(id) { return Err("Auralane lyric cache is full".into()); }
                 cache.insert(id.into(), json!({"trackId":id,"result":payload["result"]}));
             } else { cache.remove(payload.as_str().ok_or("Invalid track ID")?); }
             store.set("lyrics", Value::Object(cache))?;
@@ -606,7 +617,8 @@ async fn dispatch(window: WebviewWindow, runtime: tauri::State<'_, Runtime>, cha
 }
 
 fn main() {
-    let isolated_test = cfg!(debug_assertions) && std::env::var_os("AURALANE_TAURI_TEST_DATA").is_some();
+    let isolated_test = cfg!(any(debug_assertions, feature = "updater-integration-test"))
+        && std::env::var_os("AURALANE_TAURI_TEST_DATA").is_some();
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -621,7 +633,7 @@ fn main() {
             app.manage(auxiliary::HostState::default());
             app.manage(Runtime { shutting_down: AtomicBool::new(false), youtube_configs: Mutex::new(HashMap::new()), auth_updates: AsyncMutex::new(()), auth_intent: Mutex::new(String::new()), auth_epoch: AtomicU64::new(0), awake: desktop::awake_worker(), auth: Mutex::new(json!({"signedIn":false,"account":null,"profiles":[]})), store: Mutex::new(store), auxiliary: Mutex::new(Auxiliary::default()), service: AsyncMutex::new(None) });
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Auralane Tauri Preview").inner_size(1440.0, 900.0).min_inner_size(900.0, 600.0)
+                .title("Auralane").inner_size(1440.0, 900.0).min_inner_size(900.0, 600.0)
                 .decorations(false).data_directory(data_directory(app.handle()).map_err(std::io::Error::other)?.join("main-webview"))
                 .on_navigation(|url| ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"].contains(&url.origin().ascii_serialization().as_str()))
                 .build()?;
@@ -665,7 +677,7 @@ fn main() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("Auralane Tauri preview failed to start");
+        .expect("Auralane failed to start");
 }
 
 #[cfg(test)]

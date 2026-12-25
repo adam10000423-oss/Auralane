@@ -118,6 +118,7 @@
     "@soundtouchjs/audio-worklet": "2.1.1",
     "@xmldom/xmldom": "0.9.12",
     "bgutils-js": "^4.0.2",
+    "classic-level": "3.0.0",
     "csv-parse": "7.0.3",
     "electron-updater": "6.8.9",
     "fast-xml-parser": "5.12.1",

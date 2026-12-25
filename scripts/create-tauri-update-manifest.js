@@ -33,6 +33,11 @@ async function create({ directory, output, repository, version, productName, bin
     "windows-x86_64": { signature, url: `https://github.com/${repository}/releases/download/tauri-v${version}/${filename}` }
   } };
   await fs.writeFile(path.join(output, "latest-tauri.json"), JSON.stringify(manifest, null, 2) + "\n");
+  // Electron 1.1.0 follows the GitHub latest release, not the Tauri channel.
+  // Both updaters must receive the exact same verified installer.
+  const sha512 = crypto.createHash("sha512").update(bytes).digest("base64");
+  const legacy = {version,files:[{url:filename,sha512,size:bytes.length}],path:filename,sha512,releaseDate:manifest.pub_date};
+  await fs.writeFile(path.join(output,"latest.yml"),require("js-yaml").dump(legacy));
   await fs.writeFile(path.join(output, "SHA256SUMS.txt"), `${crypto.createHash("sha256").update(bytes).digest("hex")}  ${filename}\n`);
   return manifest;
 }
@@ -41,7 +46,7 @@ if (require.main === module) {
   const { version, productName } = require("../src-tauri/tauri.conf.json");
   const notesPath = process.argv[2];
   (async () => create({ directory: path.join(root, "src-tauri/target/release/bundle/nsis"), output: path.join(root, "dist-tauri"),
-    binary: path.join(root, "src-tauri/target/release/auralane-tauri-preview.exe"),
+    binary: path.join(root, "src-tauri/target/release/auralane-player.exe"),
     repository: "adam10000423-oss/Auralane", version, productName, notes: notesPath ? await fs.readFile(path.resolve(notesPath), "utf8") : "" }))()
     .then(manifest => console.log(`Prepared signed Tauri update ${manifest.version}; nothing was published.`))
     .catch(error => { console.error(error.message); process.exitCode = 1; });

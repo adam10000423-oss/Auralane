@@ -18869,6 +18869,20 @@ function setupCollectionToolbarEnhancements() {
 }
 
 async function init() {
+  if (window.__TAURI__?.core?.invoke) {
+    try {
+      const invoke = channel => window.__TAURI__.core.invoke("dispatch", {channel,args:[]});
+      const pending = await invoke("migration:pending");
+      if (pending) {
+        for (const [key,value] of Object.entries(pending)) {
+          if (key.startsWith("auralane:") && typeof value === "string" && localStorage.getItem(key) === null) localStorage.setItem(key,value);
+        }
+        await invoke("migration:complete");
+      }
+    } catch {
+      console.warn("Local preferences import incomplete. The original backup is still available.");
+    }
+  }
   console.log("[boot-ui] step 1/14: init() started");
   try {
     upgradeInterfaceIcons();

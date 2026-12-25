@@ -56,7 +56,7 @@ async function main() {
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9423 --remote-debugging-address=127.0.0.1" };
   try {
     await run(path.join(artifacts, "1.1.0.exe"), ["/S", "/D=" + install], env);
-    const executable = path.join(install, "auralane-tauri-preview.exe");
+    const executable = path.join(install, "auralane-player.exe");
     await fs.access(executable);
     spawn(executable, [], { env, cwd: install, windowsHide: false, stdio: "ignore" }).unref();
     connection = await attach();

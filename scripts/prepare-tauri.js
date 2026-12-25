@@ -6,7 +6,7 @@ const root = path.resolve(__dirname, "..");
 
 async function prepare() {
   require("./build-hls");
-  if (process.platform !== "win32") throw new Error("The hybrid preview currently packages the Windows runtime only.");
+  if (process.platform !== "win32") throw new Error("The Windows runtime must be packaged on Windows.");
   const web = path.join(root, ".tauri-web");
   const service = path.join(root, ".tauri-service");
   await fs.mkdir(web, { recursive: true });
@@ -80,6 +80,17 @@ async function prepare() {
     entryPoints: [path.join(root, "src/tauri/service.js")], bundle: true, platform: "node",
     target: "node24", minify: true, outfile: path.join(service, "service.cjs"), external: ["electron"]
   });
+  await esbuild.build({
+    entryPoints: [path.join(root,"src/tauri/upgrade.js")], bundle:true, platform:"node",
+    target:"node24", minify:true, outfile:path.join(service,"upgrade.cjs"),
+    plugins:[{ name:"leveldb-native", setup(build) {
+      build.onResolve({filter:/^node-gyp-build$/},()=>({path:"level-binding",namespace:"bridge"}));
+      build.onLoad({filter:/.*/,namespace:"bridge"},()=>({contents:'module.exports = () => require("node:module").createRequire(__filename)("./classic-level.node");'}));
+    }}]
+  });
+  const levelRoot = path.dirname(require.resolve("classic-level"));
+  await fs.copyFile(path.join(levelRoot,"prebuilds/win32-x64/classic-level.node"),path.join(service,"classic-level.node"));
+  await fs.copyFile(path.join(levelRoot,"LICENSE"),path.join(service,"CLASSIC-LEVEL-LICENSE.txt"));
   await esbuild.build({entryPoints:[path.join(root,"src/main/automixModelWorker.js")],bundle:true,platform:"node",target:"node24",minify:true,outfile:path.join(service,"automixModelWorker.cjs")});
   await fs.copyFile(path.join(root,"src/main/automix-models.NOTICE.txt"),path.join(service,"automix-models.NOTICE.txt"));
   const recognitionRoot = path.dirname(require.resolve("shazamio-core"));

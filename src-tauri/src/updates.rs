@@ -15,10 +15,10 @@ pub fn repository(value: &str) -> Result<String, String> {
     Ok(value.into())
 }
 
-fn configuration(app: &tauri::AppHandle, repository: &str) -> Result<(String, String), String> {
+fn configuration(_app: &tauri::AppHandle, repository: &str) -> Result<(String, String), String> {
     #[cfg(any(debug_assertions, feature = "updater-integration-test"))]
     if std::env::var_os("AURALANE_TAURI_TEST_DATA").is_some() {
-        let file = data_directory(app)?.join("test-updater.json");
+        let file = data_directory(_app)?.join("test-updater.json");
         if file.exists() {
             let config: Value = serde_json::from_slice(&fs::read(file).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
             let endpoint = config["endpoint"].as_str().ok_or("Missing test endpoint")?;
@@ -49,7 +49,7 @@ pub async fn status(app: &tauri::AppHandle, runtime: &Runtime) -> Result<Value, 
     let state = app.state::<UpdateState>();
     let mut pending = state.0.lock().await;
     let config = configuration(app, &repo);
-    let result = json!({"packaged":true,"version":format!("{}-tauri-preview", app.package_info().version),"repository":repo,
+    let result = json!({"packaged":true,"version":app.package_info().version.to_string(),"repository":repo,
         "configured":config.is_ok(),"configurationError":config.as_ref().err(),"availableRelease":pending.update.as_ref().map(|update| if pending.downloaded { json!({"type":"downloaded","version":update.version}) } else { available(update) }),"downloaded":pending.downloaded});
     if config.is_ok() && !pending.auto_check_started {
         pending.auto_check_started = true;
@@ -129,7 +129,7 @@ pub async fn download(app: &tauri::AppHandle, install_after: bool) -> Result<Val
         pending.downloaded = true;
         event(app, json!({"type":"downloaded","version":update.version}));
         if install_after {
-            if cfg!(debug_assertions) { return Err("Debug preview: signature verified and download ready; installation is enabled only in packaged release builds.".into()); }
+            if cfg!(debug_assertions) { return Err("Debug build: signature verified and download ready; installation is enabled only in packaged release builds.".into()); }
             prepare_install(app).await?;
             update.install(&bytes).map_err(|e| e.to_string())?;
         }

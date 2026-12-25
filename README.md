@@ -7,7 +7,7 @@
 <p align="center"><strong>A desktop YouTube Music client</strong></p>
 
 <p align="center">
-  <a href="https://github.com/adam10000423-oss/Auralane/releases/tag/tauri-v1.2.0"><img alt="Windows Tauri 1.2.0" src="https://img.shields.io/badge/Windows_Tauri-v1.2.0-478cc9?style=for-the-badge"></a>
+  <a href="https://github.com/adam10000423-oss/Auralane/releases/download/tauri-v1.2.1/Auralane-Tauri-1.2.1-x64-setup.exe"><img alt="Download Auralane 1.2.1 for Windows x64" height="36" src="https://img.shields.io/badge/Download_for_Windows_x64-v1.2.1-087f75?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/adam10000423-oss/Auralane?style=for-the-badge&amp;label=LICENSE&amp;color=d17b43"></a>
   <a href="https://github.com/adam10000423-oss/Auralane/releases"><img alt="Total release downloads" src="https://img.shields.io/github/downloads/adam10000423-oss/Auralane/total?style=for-the-badge&amp;label=DOWNLOADS&amp;color=78ad42"></a>
   <a href="https://github.com/adam10000423-oss/Auralane/actions/workflows/release.yml"><img alt="Release build status" src="https://img.shields.io/github/actions/workflow/status/adam10000423-oss/Auralane/release.yml?style=for-the-badge&amp;label=BUILD&amp;color=4babb9"></a>
@@ -17,19 +17,19 @@ Auralane brings YouTube Music and local tracks together in one desktop player. B
 
 > Auralane is an independent, unofficial client. It is not affiliated with or endorsed by Google or YouTube.
 
-**[Download 1.2.0 for Windows x64](https://github.com/adam10000423-oss/Auralane/releases/download/tauri-v1.2.0/Auralane-Tauri-1.2.0-x64-setup.exe)** · [Release notes and checksums](https://github.com/adam10000423-oss/Auralane/releases/tag/tauri-v1.2.0) · [macOS and Windows Electron packages](#download)
+**[Download Auralane 1.2.1 for Windows x64](https://github.com/adam10000423-oss/Auralane/releases/download/tauri-v1.2.1/Auralane-Tauri-1.2.1-x64-setup.exe)** · [Release notes and checksums](https://github.com/adam10000423-oss/Auralane/releases/tag/tauri-v1.2.1) · [macOS and previous releases](#download)
 
-## Windows 1.2.0
+## Windows 1.2.1
 
-The Windows installer is named **Auralane Tauri Preview**. It runs the main window in Tauri and WebView2, with a separate profile and update channel. [Install 1.2.0 directly](https://github.com/adam10000423-oss/Auralane/releases/tag/tauri-v1.2.0) for a fresh start. The standalone installer does not import Electron data.
+**New installs:** Run the installer and accept the suggested folder. Windows 10/11 x64 with WebView2 is required. No earlier version is needed.
 
-### Upgrading from Windows 1.1.0
+**Upgrades:** Close other Auralane windows first. Use Check for updates from 1.2.0 or installed Electron 1.1.0. The 1.1.1 bridge was pinned to 1.2.0; use the download above to move directly to 1.2.1. Portable installations are not removed.
 
-1. Use the installed Electron player's update check to install [1.1.1](https://github.com/adam10000423-oss/Auralane/releases/tag/1.1.1). After it restarts, close any open Tauri player and accept the 1.2.0 upgrade.
-2. The bridge verifies the installer and copies compatible settings, the active background, accessible downloads, the queue, playback position and up to 200 cached lyrics. Leave enough free space for a second copy. Existing Tauri data takes priority. Keep the original profile until you have verified the results.
-3. Finish setup and sign in again in **Auralane Tauri Preview**. Select **Show backup** in the bridge, then **Settings → Library & Sync → Restore backup** in Tauri. Select the private `Auralane-backup.json` to restore lyric edits, offsets, local playlists and history. This step replaces matching browser entries. Export a Tauri backup first if you already use that version.
+The installer reuses the Tauri profile, transfers compatible Electron settings and local media, and retires recognized previous installations. Existing Tauri values take priority. Leave room for a second copy of the downloads. Original data and local backups remain private on the device. Sign in again when moving from Electron. See the [migration notes](.github/release-notes/tauri-v1.2.1.md) for limits and recovery.
 
-Windows 1.1.0 安裝版請先在程式內更新至 1.1.1，重新開啟後確認升級至 1.2.0。安裝完成後請重新登入原帳號，並在過渡版選「顯示備份檔」。於新版「設定 → 音樂庫與同步 → 恢復備份」選取該檔案，帶入手動歌詞、時間微調、本機歌單與紀錄。確認資料前請保留舊版。
+Windows 新用戶可直接下載 1.2.1，安裝位置會自動填入。1.2.0 或 1.1.0 安裝版可檢查更新；若目前是 1.1.1，請直接使用上方下載按鈕。請先關閉其他版本，並預留複製下載歌曲的空間。新版沿用原有 Tauri 資料，保留 Electron 的原始資料與備份。從 Electron 升級後需重新登入。
+
+### Player features
 
 - **Home and queue:** drag shelves into your preferred order. Play Next and Add to Queue keep repeated requests as separate entries, so you can move or remove one copy at a time.
 - **Song and Video:** switch sources without opening a separate video window. The expanded player can show lyrics or the queue alongside the video. Video captions, lyric choices and timing are handled separately from the recording.
@@ -53,7 +53,7 @@ See the [detailed 1.1.0 release notes](.github/release-notes/v1.1.0.md) for chan
 
 ## Download
 
-For the new Windows player, use the [1.2.0 installer](https://github.com/adam10000423-oss/Auralane/releases/tag/tauri-v1.2.0). The packages below and the screenshot gallery are for **Electron 1.1.0**.
+For the current Windows player, [download 1.2.1](https://github.com/adam10000423-oss/Auralane/releases/download/tauri-v1.2.1/Auralane-Tauri-1.2.1-x64-setup.exe). The packages below and the screenshot gallery are for **Electron 1.1.0**.
 
 | Platform | Package | Notes |
 | --- | --- | --- |
